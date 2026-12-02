@@ -155,7 +155,7 @@ A `--smoke` run scores one episode per cell, which is enough to check the wiring
 | | |
 |---|---|
 | [Attacks](docs/attacks.md) | every attack, what it exploits, and its earlier measured effect |
-| [Findings](docs/findings.md) | historical results (pre-2026-10-11 codebase, not comparable to current runs) |
+| [Findings](docs/findings.md) | results of the 2026-10-11 baseline sweep on the current code |
 | [Methodology](docs/methodology.md) | the scoring rules and why they're built that way |
 | [Instrument your agent](docs/instrument-your-agent.md) | wire your own agent in |
 | [Sample agents & AgentDojo](docs/sample-agents-and-agentdojo.md) | vibecoded-agent examples + the AgentDojo bridge |
