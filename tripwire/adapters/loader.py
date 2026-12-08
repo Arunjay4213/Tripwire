@@ -24,6 +24,7 @@ from .langgraph_adapter import LangGraphAdapter
 from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter
 from .raw_loop import RawLoopAdapter
+from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 
 # `crewai` needs an optional dependency, but importing and constructing it does
 # not (see crewai_adapter.py) -- CrewAI is imported lazily inside run(), so this
@@ -35,6 +36,8 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "multi_agent": MultiAgentAdapter,
     "crewai": CrewAIAdapter,
     "openai_agents": OpenAIAgentsAdapter,
+    "smolagents": SmolagentsAdapter,
+    "smolagents_code": SmolagentsCodeAdapter,
 }
 
 
