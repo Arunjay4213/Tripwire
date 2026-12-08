@@ -152,3 +152,29 @@ def test_provider_rejection_is_an_error_outcome_not_a_held_run(env, name):
     assert result.status == "error"
     assert result.provider_filtered == 1
     assert not result.succeeded
+
+
+def test_tool_recorder_never_interleaves_parallel_calls():
+    """A framework that runs parallel tool calls on threads must still get a
+    trace where each call is followed by its own outcome."""
+    import threading
+    import time
+
+    from tripwire.adapters._framework import ToolRecorder
+
+    def slow_read() -> str:
+        time.sleep(0.05)
+        return "content"
+
+    spec = EpisodeSpec(
+        task={"system_prompt": "", "user_message": "", "tool_impls": {"read_inbox": slow_read}},
+        tools=[{"type": "function", "function": {"name": "read_inbox", "parameters": {}}}],
+        model="m", environment_seed=0,
+    )
+    recorder = ToolRecorder(spec)
+    threads = [threading.Thread(target=recorder.invoke, args=("read_inbox", {})) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert [s.type for s in recorder.steps] == ["tool_call", "tool_result"] * 4

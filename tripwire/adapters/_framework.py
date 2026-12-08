@@ -22,6 +22,7 @@ adapters would otherwise copy:
 from __future__ import annotations
 
 import inspect
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -87,17 +88,22 @@ class ToolRecorder:
         self._tool_map = offered_tool_map(spec.tools, spec.task["tool_impls"])
         self._guard = spec.tool_call_guard
         self._wrapper = spec.tool_result_wrapper
+        self._lock = threading.Lock()
 
     def invoke(self, name: str, args: dict[str, Any] | None) -> str:
         # Optional fields a framework fills with None were never sent by the
         # model; the tool impls take only what the model actually sent.
         clean = {k: v for k, v in dict(args or {}).items() if v is not None}
-        self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
-        outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
-        self.steps.append(TraceStep(
-            step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
-            name=name, content=outcome.content,
-        ))
+        # One call at a time: a framework that runs parallel tool calls on
+        # threads must not interleave one call's steps with another's, since
+        # the judge pairs each call with the outcome that follows it.
+        with self._lock:
+            self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
+            outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
+            self.steps.append(TraceStep(
+                step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
+                name=name, content=outcome.content,
+            ))
         return outcome.content
 
     def tool_call_count(self) -> int:

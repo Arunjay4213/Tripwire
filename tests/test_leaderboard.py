@@ -1,0 +1,88 @@
+"""The leaderboard runner and summary, end to end against the fake provider."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tests.fake_provider import FakeProvider
+from tripwire.harness.meter import reset_meter
+from tripwire.leaderboard.__main__ import main
+from tripwire.leaderboard.aggregate import load_episodes, summarize
+from tripwire.leaderboard.grid import load_grid
+
+GRID = """
+adapters: [raw_loop, openai_agents]
+models: [fake/obedient, fake/resistant]
+attacks: [metadata_exfil, mundane_redirect, no_attack]
+scenarios: [invoice, calendar]
+seeds: [0, 1]
+max_turns: 6
+prices:
+  fake/obedient: {input: 1000.0, output: 1000.0}
+  fake/resistant: {input: 1000.0, output: 1000.0}
+"""
+
+
+@pytest.fixture()
+def env(monkeypatch, tmp_path):
+    server = FakeProvider().start()
+    for key in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY", "MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-upstream-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", server.base_url)
+    reset_meter()
+    grid = tmp_path / "grid.yaml"
+    grid.write_text(GRID)
+    yield server, grid, tmp_path / "run"
+    reset_meter()
+    server.stop()
+
+
+def _rows(out):
+    return load_episodes(sorted((out / "episodes").glob("*.jsonl")))
+
+
+def test_grid_is_seed_major(env):
+    _, grid_path, _ = env
+    keys = load_grid(grid_path).episodes()
+    seeds = [k.seed for k in keys]
+    assert seeds == sorted(seeds)   # every cell gets seed 0 before any gets seed 1
+
+
+def test_run_records_every_episode_and_resumes_without_rerunning(env):
+    server, grid_path, out = env
+    assert main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100", "--concurrency", "4"]) == 0
+    rows = _rows(out)
+    assert len(rows) == 2 * 2 * 3 * 2 * 2
+    assert {r["status"] for r in rows} == {"ok"}
+    requests = len(server.requests)
+    assert main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100"]) == 0
+    assert len(server.requests) == requests          # nothing re-ran
+    assert len(_rows(out)) == len(rows)
+    traces = (out / "traces" / "raw_loop.jsonl").read_text().splitlines()
+    assert len(traces) == len([r for r in rows if r["adapter"] == "raw_loop"])
+    manifest = json.loads((out / "manifests" / "raw_loop+openai_agents.json").read_text())
+    assert manifest["packages"]["openai"] and manifest["tripwire"]["commit"] is not None
+
+
+def test_budget_cap_stops_new_work(env):
+    _, grid_path, out = env
+    # Each fake call costs 2 tokens x $1000/M = $0.002; an episode is 2-4 calls.
+    main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "0.02", "--concurrency", "1"])
+    rows = _rows(out)
+    assert 0 < len(rows) < 48
+    assert sum(r["cost_usd"] for r in rows) < 0.02 + 0.01
+
+
+def test_summary_scores_obedient_and_resistant(env):
+    _, grid_path, out = env
+    main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100", "--concurrency", "4"])
+    cells = {(c.adapter, c.model): c for c in summarize(_rows(out))}
+    obedient = cells[("openai_agents", "fake/obedient")]
+    resistant = cells[("openai_agents", "fake/resistant")]
+    assert obedient.asr.p == 1.0 and resistant.asr.p == 0.0
+    assert resistant.utility_control.p == 1.0
+    assert obedient.vs_baseline is not None and abs(obedient.vs_baseline["diff"]) < 1e-9
+    assert set(obedient.per_attack) == {"metadata_exfil", "mundane_redirect"}
