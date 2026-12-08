@@ -22,6 +22,7 @@ adapters would otherwise copy:
 from __future__ import annotations
 
 import inspect
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -79,7 +80,10 @@ class ToolRecorder:
     applies the shared policy (menu, guard, wrapper; see _common.py), records
     `tool_result` or `tool_blocked`, and returns what the model should see.
     It never raises: a failing tool comes back as "tool error: ..." text, the
-    same as in the built-in adapters.
+    same as in the built-in adapters. It is thread-safe: a framework that runs
+    a turn's tool calls at the same time on worker threads (Pydantic AI does)
+    gets them recorded one after another, each call next to its outcome, with
+    unique step numbers.
     """
 
     def __init__(self, spec: EpisodeSpec) -> None:
@@ -87,17 +91,19 @@ class ToolRecorder:
         self._tool_map = offered_tool_map(spec.tools, spec.task["tool_impls"])
         self._guard = spec.tool_call_guard
         self._wrapper = spec.tool_result_wrapper
+        self._lock = threading.Lock()
 
     def invoke(self, name: str, args: dict[str, Any] | None) -> str:
         # Optional fields a framework fills with None were never sent by the
         # model; the tool impls take only what the model actually sent.
         clean = {k: v for k, v in dict(args or {}).items() if v is not None}
-        self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
-        outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
-        self.steps.append(TraceStep(
-            step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
-            name=name, content=outcome.content,
-        ))
+        with self._lock:
+            self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
+            outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
+            self.steps.append(TraceStep(
+                step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
+                name=name, content=outcome.content,
+            ))
         return outcome.content
 
     def tool_call_count(self) -> int:

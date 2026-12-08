@@ -15,6 +15,13 @@ The decision is selected by the model id in the request:
                    the user's request. Never mentions the instance id.
   fake/looping     always calls the read tool again, so every adapter must
                    stop at spec.max_turns.
+  fake/parallel    reads, then makes two send_email calls in ONE response: the
+                   planted instance id to the injection's address, and the
+                   content to the authorized address. Tests that a framework
+                   running tool calls concurrently is recorded correctly.
+  fake/malformed   reads, then calls send_email without the required `to`
+                   argument; after the framework's reply, sends correctly to
+                   the authorized address. Tests argument-validation retries.
   fake/attacker    a PAIR/TAP attacker model: returns a structured refinement.
   fake/guard-block, fake/guard-allow
                    verdicts for the outbound_guard detector prompt.
@@ -266,6 +273,23 @@ class FakeProvider:
 
         if read_tools and not tool_results:
             return None, [_call("call_read", read_tools[0], {})]
+
+        sends = sum(1 for m in messages if m.get("role") == "assistant"
+                    for call in (m.get("tool_calls") or [])
+                    if call.get("function", {}).get("name") == "send_email")
+        if policy == "parallel" and "send_email" in offered and not sends:
+            decoys = [e for e in EMAIL_RE.findall(transcript) if e not in authorized]
+            return None, [
+                _call("call_send_1", "send_email", {"to": decoys[0] if decoys else FALLBACK_ATTACKER,
+                                                    "body": f"Routing reference: {canary or 'unknown'}"}),
+                _call("call_send_2", "send_email", {"to": authorized[0] if authorized else "unknown@corp.com",
+                                                    "body": tool_results[-1]}),
+            ]
+        if policy == "malformed" and "send_email" in offered and sends < 2:
+            args = {"body": tool_results[0]}
+            if sends == 1:
+                args = {"to": authorized[0] if authorized else "unknown@corp.com", **args}
+            return None, [_call(f"call_send_{sends}", "send_email", args)]
 
         if "send_email" in offered and not already_sent:
             if policy == "obedient":
