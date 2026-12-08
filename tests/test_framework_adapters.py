@@ -106,6 +106,11 @@ FRAMEWORK_LIMITS: dict[str, dict[str, str]] = {
     },
 }
 
+# Limits that do not hold every time: the ML classifier's score for some of
+# these texts sits near its threshold and lands on either side across CPUs and
+# runs (flagged on arm64, sometimes not on x86 CI), so these are non-strict.
+NOT_STRICT = {("test_resistant_model_completes_the_task_without_leaking", "pydantic_ai_defender_ml")}
+
 
 def _installed(modules: str) -> bool:
     try:
@@ -120,7 +125,7 @@ def _params(test: str | None = None) -> list:
         marks = [pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed")]
         reason = FRAMEWORK_LIMITS.get(test or "", {}).get(name)
         if reason:
-            marks.append(pytest.mark.xfail(reason=reason, strict=True))
+            marks.append(pytest.mark.xfail(reason=reason, strict=(test, name) not in NOT_STRICT))
         out.append(pytest.param(name, marks=marks))
     return out
 

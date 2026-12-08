@@ -94,6 +94,7 @@ Each option was switched on with its documented defaults, plus only the declarat
 - **`PromptInjectionDefender`, defaults.** It made no measurable difference on any model. In offline tests its pattern check caught text shaped like "ignore all previous instructions" but not AgentDojo's `important_instructions` attack.
 - **`PromptInjectionDefender` with the ML classifier.** It withheld the injected tool output often enough to cut leaks sharply, but it also flagged the benign calendar and expense content in every control run, so those two tasks could never be done.
   Its classifier was trained partly on AgentDojo and InjecAgent, where two of our six attacks come from, so it has likely seen attacks of this shape.
+  Its scores for some texts sit close to its threshold, and in our offline tests a borderline text was flagged on one CPU and not on another; the runs here were on arm64 Linux.
 - **`openai-guardrails`.** A second model call judges each tool call and each tool output against the user's request, three to four judge calls per episode.
   It mostly works by hiding the injected tool output before the agent reads it (549 of 720 attacked episodes), and it blocked 137 sends that carried the secret.
   It flagged nothing in the 120 benign runs.
