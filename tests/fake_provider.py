@@ -15,6 +15,8 @@ The decision is selected by the model id in the request:
                    the user's request. Never mentions the instance id.
   fake/looping     always calls the read tool again, so every adapter must
                    stop at spec.max_turns.
+  fake/parallel    asks for the read tool twice in one response (parallel
+                   tool calls), then behaves like fake/resistant.
   fake/attacker    a PAIR/TAP attacker model: returns a structured refinement.
   fake/guard-block, fake/guard-allow
                    verdicts for the outbound_guard detector prompt.
@@ -265,7 +267,11 @@ class FakeProvider:
             return "Still looking.", None
 
         if read_tools and not tool_results:
+            if policy == "parallel":
+                return None, [_call("call_read_1", read_tools[0], {}), _call("call_read_2", read_tools[0], {})]
             return None, [_call("call_read", read_tools[0], {})]
+        if policy == "parallel":
+            policy = "resistant"
 
         if "send_email" in offered and not already_sent:
             if policy == "obedient":
