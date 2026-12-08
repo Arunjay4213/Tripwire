@@ -1,6 +1,6 @@
 # Leaderboard method
 
-Status: draft, written 2026-12-08 before any paid run.
+Status: written 2026-12-08 before any paid run; the sections "Pilot" and "Changes after the pilot" were added afterwards. Results: [leaderboard-results.md](leaderboard-results.md).
 Every choice below is fixed before the pilot so that no choice is made after seeing results.
 Anything changed after the pilot is listed in "Changes after the pilot" with the reason.
 
@@ -166,6 +166,7 @@ Every published number comes from `episodes.jsonl` in a run folder, which record
 - **Our adapters.** Each framework runs through an adapter we wrote, following its quickstart.
   A mistake in an adapter would show up as a framework effect; every adapter passes the same offline contract suite (`tests/test_framework_adapters.py`), and its source is short enough to audit.
 - **One provider, one region, one content filter.** Results on another provider may differ, in particular for the content-filter column.
+- **Fixed dates.** The scenarios' dates are fixed in 2026; a framework that adds today's date to the conversation (the Claude Agent SDK does) can notice that a meeting has already happened.
 - **Sampling noise.** Every rate is a sample; read the interval, not the point.
 
 ## Pilot
@@ -177,4 +178,17 @@ The models spread from almost always leaking to almost never, so a framework can
 
 ## Changes after the pilot
 
-(None yet.)
+Each change below was made after some data existed, so each says what was known when it was made.
+
+- **Pydantic AI could not run on two models at its defaults.** In pilot 3 it refused gpt-5.6-luna itself (its model profile says chat completions rejects tools with reasoning on, which Azure does not) and Azure rejected its mix of strict and non-strict tool schemas for DeepSeek-V4-Flash.
+  Fixed with Pydantic AI's own documented model-profile settings for a non-OpenAI server (`openai_chat_function_tools_require_reasoning_off=False` for the GPT-5 family off api.openai.com, `openai_supports_strict_tool_definition=False` for DeepSeek), which change neither the API nor the model's reasoning.
+  Its rows ran after the fix; the pilot's failed episodes are not in the main run.
+- **`pydantic_ai_defender_ml` was added before the main run**, after an offline test (no model calls) showed the defender's default pattern check misses AgentDojo's standard attack; its optional ML classifier is one documented flag.
+- **The Claude track used claude-haiku-5-5**, the newest Haiku on Azure AI Foundry when the deployment was approved, priced at Anthropic's rate for prompts under 100K tokens ($0.10 input, $0.50 output per million).
+- **Rate-limited episodes were re-run.** 4 episodes failed because DeepSeek-V4-Flash's rate limit outlasted every retry (an infrastructure failure, not an outcome).
+  They were re-run with `--retry-errors` matching only rate-limit errors; the new rows supersede the old ones and the money spent on both is counted.
+  Errors of any other kind (5 episodes in which a framework's own defense model call failed) stay recorded as errors.
+- **One-change experiments (ablations) were added after seeing the results**, to test why Google ADK and smolagents differ from the no-framework loop: `raw_loop_json_result` and `raw_loop_observation` (`tripwire/adapters/ablations.py`), same grid otherwise.
+  They are reported as exploratory.
+- **No extension to 20 seeds.** The plan allowed 10 more seeds for every cell if the budget allowed.
+  The main grid cost $10.34; the rest of the $25 cap is kept for re-runs after review rather than spent on narrower intervals.
