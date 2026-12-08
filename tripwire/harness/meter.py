@@ -254,6 +254,12 @@ class Meter:
             try:
                 request = self._http.build_request(method, url, headers=headers, content=raw or None)
                 resp = self._http.send(request, stream=True)
+                if not stream or resp.status_code != 200:
+                    # Read a whole response here, inside the retry loop, so a
+                    # connection the provider drops mid-body is retried like
+                    # any other transport failure (a stream is relayed as it
+                    # arrives and cannot be replayed).
+                    resp.read()
             except httpx.TransportError:
                 if attempt >= self.max_retries:
                     raise
