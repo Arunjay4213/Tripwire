@@ -55,6 +55,7 @@ pydantic-ai = [                    # the pydantic_ai and pydantic_ai_defender ad
     "pydantic-ai-slim[openai]>=2.79,<3",
     "pydantic-ai-harness[prompt-injection-defender]>=0.79,<1",
 ]
+smolagents = ["smolagents[openai]>=1.26,<2"]   # the smolagents and smolagents_code adapters
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]

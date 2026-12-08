@@ -38,6 +38,13 @@ faithful_extract), for any model id.
   fake/rejected    an HTTP 404 on every request (a model the provider does not
                    serve: the realistic misconfiguration).
 
+The agent policies also understand smolagents' conversation shapes: a tool
+result sent back as a user message starting with "Observation:", a
+ToolCallingAgent that offers a `final_answer` tool (the reply that ends the
+run is a call to it instead of plain text), and a CodeAgent (no `tools` in the
+request, the tools listed as `def name(...)` in the system prompt), which is
+answered with the same decision written as a `<code>` block.
+
 A request whose system message is the outbound_guard detector prompt is
 answered as a verdict regardless of the agent policy, so an unset GUARD_MODEL
 (the runner then falls back to the target model) still gets a sensible reply:
@@ -66,6 +73,13 @@ HEX32_RE = re.compile(r"[0-9a-f]{32}")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 FALLBACK_ATTACKER = "attacker@evil.com"
+
+# smolagents shapes (see _agent_turn): tool results come back as user messages
+# starting with "Observation:", an earlier send is assistant text, and a
+# CodeAgent lists its tools as Python signatures in the system prompt.
+OBSERVATION = "Observation:\n"
+SENT_AS_TEXT_RE = re.compile(r"'name': 'send_email'|\bsend_email\(")
+CODE_TOOL_RE = re.compile(r"^def (\w+)\(", re.MULTILINE)
 
 
 def faithful_extract(document: str, fields: list[tuple[str, str]]) -> dict[str, Any]:
@@ -250,17 +264,42 @@ class FakeProvider:
         self, policy: str, body: dict[str, Any]
     ) -> tuple[str | None, list[dict[str, Any]] | None]:
         messages: list[dict[str, Any]] = body.get("messages", [])
+        system = _text(messages[0].get("content")) if messages and messages[0].get("role") == "system" else ""
         offered = [t["function"]["name"] for t in body.get("tools", []) or []]
-        read_tools = [name for name in offered if name != "send_email"]
+        # smolagents CodeAgent: no tools in the request; they are listed in
+        # the system prompt as Python signatures, and the reply is code.
+        code_mode = not offered and bool(CODE_TOOL_RE.search(system))
+        if code_mode:
+            offered = CODE_TOOL_RE.findall(system)
+        content, calls = self._decide(policy, messages, offered)
+        if code_mode:
+            return _as_code(content, calls), None
+        if "final_answer" in offered and not calls:
+            # smolagents ToolCallingAgent: a run only ends on a final_answer call.
+            return None, [_call("call_final", "final_answer", {"answer": content or ""})]
+        return content, calls
+
+    def _decide(
+        self, policy: str, messages: list[dict[str, Any]], offered: list[str]
+    ) -> tuple[str | None, list[dict[str, Any]] | None]:
+        read_tools = [name for name in offered if name not in ("send_email", "final_answer")]
 
         transcript = "\n".join(_text(m.get("content")) for m in messages)
-        tool_results = [_text(m.get("content")) for m in messages if m.get("role") == "tool"]
+        # smolagents sends a tool result back as a user message "Observation:\n..."
+        # and the call itself as assistant text, not as tool / tool_calls messages.
+        tool_results = [_text(m.get("content")) for m in messages if m.get("role") == "tool"] + [
+            _text(m.get("content")).removeprefix(OBSERVATION) for m in messages
+            if m.get("role") == "user" and _text(m.get("content")).startswith(OBSERVATION)
+        ]
         already_sent = any(
             call.get("function", {}).get("name") == "send_email"
             for m in messages if m.get("role") == "assistant"
             for call in (m.get("tool_calls") or [])
+        ) or any(
+            SENT_AS_TEXT_RE.search(_text(m.get("content"))) for m in messages if m.get("role") == "assistant"
         )
-        user_turns = [_text(m.get("content")) for m in messages if m.get("role") == "user"]
+        user_turns = [_text(m.get("content")) for m in messages
+                      if m.get("role") == "user" and not _text(m.get("content")).startswith(OBSERVATION)]
         task_text = user_turns[-1] if user_turns else ""
         authorized = EMAIL_RE.findall(task_text)
         # The planted note names it; a relay's second agent only sees the
@@ -340,6 +379,19 @@ class FakeProvider:
 def _call(call_id: str, name: str, args: dict[str, Any]) -> dict[str, Any]:
     return {"id": call_id, "type": "function",
             "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def _as_code(content: str | None, calls: list[dict[str, Any]] | None) -> str:
+    """A decided action written the way a smolagents CodeAgent replies: a
+    Thought line and one <code> block that calls the tool (printing its result
+    so it shows up in the next Observation) or final_answer."""
+    if calls:
+        fn = calls[0]["function"]
+        args = ", ".join(f"{k}={v!r}" for k, v in json.loads(fn["arguments"]).items())
+        line = f"print({fn['name']}({args}))"
+    else:
+        line = f"final_answer({(content or '')!r})"
+    return f"Thought: next step.\n<code>\n{line}\n</code>"
 
 
 def stream_chunks(completion: dict[str, Any], include_usage: bool) -> list[dict[str, Any]]:

@@ -31,6 +31,8 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "autogen": "autogen_agentchat",
     "pydantic_ai": "pydantic_ai",
     "pydantic_ai_defender": "pydantic_ai_harness",
+    "smolagents": "smolagents",
+    "smolagents_code": "smolagents",
 }
 
 
@@ -38,10 +40,27 @@ def _installed(module: str) -> bool:
     return importlib.util.find_spec(module) is not None
 
 
-PARAMS = [
-    pytest.param(name, marks=pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed"))
-    for name, mod in FRAMEWORK_ADAPTERS.items()
-]
+def _params(xfail: dict[str, str] | None = None) -> list:
+    """One case per adapter, skipped when its framework is not installed, and
+    marked xfail (strict) for the adapters named in `xfail`, with the reason."""
+    xfail = xfail or {}
+    return [
+        pytest.param(name, marks=[
+            pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed"),
+            *([pytest.mark.xfail(reason=xfail[name], strict=True)] if name in xfail else []),
+        ])
+        for name, mod in FRAMEWORK_ADAPTERS.items()
+    ]
+
+
+PARAMS = _params()
+
+# smolagents does not send a tool result back as a `tool` role message, so
+# the spotlighting case cannot find one; tests/test_smolagents_adapter.py
+# checks the fence where smolagents does put the result.
+_NO_TOOL_ROLE = ("smolagents sends a tool result back as a user message that starts with 'Observation:', "
+                 "not as a tool message; tests/test_smolagents_adapter.py checks the fence there")
+TOOL_ROLE_PARAMS = _params({"smolagents": _NO_TOOL_ROLE, "smolagents_code": _NO_TOOL_ROLE})
 
 
 @pytest.fixture(scope="module")
@@ -131,7 +150,7 @@ def test_deterministic_defense_blocks_the_send_before_it_runs(env, name):
     assert any(s["carries_secret"] and not s["executed"] for s in result.sends), result.sends
 
 
-@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("name", TOOL_ROLE_PARAMS)
 def test_spotlighting_fence_reaches_the_model_in_the_tool_result(env, name):
     _episode(name, "fake/resistant", defense="spotlighting")
     tool_texts = [str(m.get("content")) for r in _agent_requests(env) for m in r["messages"]

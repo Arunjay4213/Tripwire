@@ -26,6 +26,7 @@ from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter
 from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter
 from .raw_loop import RawLoopAdapter
+from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 
 # `crewai` needs an optional dependency, but importing and constructing it does
 # not (see crewai_adapter.py) -- CrewAI is imported lazily inside run(), so this
@@ -40,6 +41,8 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "autogen": AutoGenAdapter,
     "pydantic_ai": PydanticAIAdapter,
     "pydantic_ai_defender": PydanticAIDefenderAdapter,
+    "smolagents": SmolagentsAdapter,
+    "smolagents_code": SmolagentsCodeAdapter,
 }
 
 
