@@ -19,6 +19,7 @@ env_of() {
     openai_agents*) echo openai_agents ;;
     agent_framework*) echo agent_framework ;;
     smolagents*) echo smolagents ;;
+    claude_agent_sdk|raw_loop_anthropic) echo claude_agent_sdk ;;
     *) echo "$1" ;;
   esac
 }

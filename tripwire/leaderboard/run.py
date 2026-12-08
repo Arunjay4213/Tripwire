@@ -48,7 +48,7 @@ TRACKED_PACKAGES = (
     "tripwire-eval", "openai", "httpx", "langchain", "langchain-core", "langchain-openai", "langgraph",
     "crewai", "openai-agents", "autogen-agentchat", "autogen-ext", "autogen-core", "smolagents",
     "llama-index-core", "llama-index-llms-openai-like", "llama-index-llms-openai", "pydantic-ai-slim",
-    "claude-agent-sdk", "litellm",
+    "claude-agent-sdk", "anthropic", "litellm",
 )
 
 

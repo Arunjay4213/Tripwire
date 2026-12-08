@@ -64,7 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         env: [core, langchain, crewai, openai_agents, autogen, smolagents, llamaindex, pydantic_ai, google_adk,
-              agent_framework]
+              agent_framework, claude_agent_sdk]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

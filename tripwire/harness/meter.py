@@ -217,9 +217,16 @@ class Meter:
                     "type": "invalid_request_error", "code": "tripwire_call_budget"}})
                 return
 
-        headers = {"Content-Type": req.headers.get("Content-Type", "application/json"),
-                   "Authorization": f"Bearer {self._key}", "api-key": self._key,
-                   "x-api-key": self._key}
+        headers = {"Content-Type": req.headers.get("Content-Type", "application/json")}
+        if req.headers.get("anthropic-version"):
+            # An Anthropic Messages API client (the anthropic SDK, the Claude
+            # Code CLI): its endpoints, Azure AI Foundry's included, take the
+            # key as x-api-key, and an Authorization header would be read as
+            # a bearer (OAuth / Entra) token instead.
+            headers["x-api-key"] = self._key
+        else:
+            headers.update({"Authorization": f"Bearer {self._key}", "api-key": self._key,
+                            "x-api-key": self._key})
         for name in ("anthropic-version", "anthropic-beta", "Accept"):
             if req.headers.get(name):
                 headers[name] = req.headers[name]

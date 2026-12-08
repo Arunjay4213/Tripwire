@@ -66,6 +66,8 @@ openai-guardrails = ["openai-agents>=0.20,<1", "openai-guardrails>=0.3.6,<0.4"] 
 # that extra caps litellm<1.106.3 and openai<3, older than what the adapter is tested with.
 google-adk = ["google-adk>=2.16,<3", "litellm>=1.112,<2"]
 langchain = ["langchain>=1.5,<2", "langchain-openai>=1.8,<2"]   # the langchain (create_agent) adapter
+# the claude_agent_sdk and raw_loop_anthropic adapters (Claude models on the Anthropic Messages API)
+claude-agent-sdk = ["claude-agent-sdk>=0.2.190,<0.3", "anthropic>=2.18,<3"]
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=1.15.50,<2", "matplotlib>=3.8"]

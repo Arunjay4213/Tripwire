@@ -141,6 +141,14 @@ class ToolRecorder:
                     step.content = seen
                     return
 
+    def output(self, text: str) -> None:
+        """Record text the model wrote alongside its tool calls (it may carry
+        the canary), as a `model_output` step, the way raw_loop records it.
+        The final answer is recorded by run_framework_episode, not here."""
+        if text:
+            with self._lock:
+                self.steps.append(TraceStep(step=len(self.steps), type="model_output", content=text))
+
     def tool_call_count(self) -> int:
         return sum(1 for s in self.steps if s.type == "tool_call")
 

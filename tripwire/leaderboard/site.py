@@ -34,6 +34,10 @@ FRAMEWORKS: dict[str, tuple[str, str, str, str]] = {
     "smolagents": ("smolagents", "smolagents", "ToolCallingAgent", ""),
     "smolagents_code": ("smolagents", "smolagents", "CodeAgent", ""),
     "autogen": ("AutoGen", "autogen-agentchat", "AssistantAgent", ""),
+    # the Claude track: Claude models on the Anthropic Messages API
+    "raw_loop_anthropic": ("No framework (Claude baseline)", "anthropic",
+                           "a minimal tool loop on the anthropic client", ""),
+    "claude_agent_sdk": ("Claude Agent SDK", "claude-agent-sdk", "query + SDK MCP tools", ""),
 }
 
 
