@@ -4,7 +4,7 @@
 # The dollar cap is shared: every process stops starting new episodes once the
 # spend recorded in the folder by all of them reaches it.
 #
-# usage: leaderboard/run_grid.sh GRID OUT MAX_USD [CONCURRENCY_PER_ENV]
+# usage: leaderboard/run_grid.sh GRID OUT MAX_USD [CONCURRENCY_PER_ADAPTER]
 # needs: leaderboard/envs.sh run first; the provider key in ~/.config/tripwire/foundry.env
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,9 +31,12 @@ mkdir -p "$out/logs"
 pids=()
 for e in "${!by_env[@]}"; do
   log="$out/logs/$e.log"
-  echo "starting $e: ${by_env[$e]} (log $log)"
+  # CONCURRENCY_PER_ENV is per adapter: an environment that runs two adapters
+  # gets twice the workers, so every adapter progresses at the same pace.
+  n=$(tr ',' '\n' <<< "${by_env[$e]}" | wc -l)
+  echo "starting $e: ${by_env[$e]} (concurrency $((conc * n)), log $log)"
   PYTHONUNBUFFERED=1 ".venvs/$e/bin/python" -m tripwire.leaderboard run --grid "$grid" --out "$out" --adapters "${by_env[$e]}" \
-      --env "$e" --max-usd "$max_usd" --concurrency "$conc" --env-file "$env_file" > "$log" 2>&1 &
+      --env "$e" --max-usd "$max_usd" --concurrency "$((conc * n))" --env-file "$env_file" >> "$log" 2>&1 &
   pids+=($!)
 done
 status=0
