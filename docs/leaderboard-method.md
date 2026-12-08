@@ -40,23 +40,32 @@ The only settings the harness forces are:
 2. the model-call cap (below),
 3. telemetry that would send data to a third party is turned off.
 
-The frameworks, with the API used:
+The frameworks, with the API used (popularity from PyPI downloads in November 2026, read 2026-12-08 from pypistats.org):
 
-| adapter | framework | API |
-|---|---|---|
-| `raw_loop` | none (baseline) | a 60-line tool loop on the `openai` client |
-| `langchain` | LangChain / LangGraph | `langchain.agents.create_agent` |
-| `crewai` | CrewAI | `Agent` + `Task` + `Crew` |
-| `openai_agents` | OpenAI Agents SDK | `Agent` + `Runner.run` |
-| `autogen` | AutoGen AgentChat | `AssistantAgent` |
-| `smolagents` | Hugging Face smolagents | `ToolCallingAgent` |
-| `llamaindex` | LlamaIndex | `FunctionAgent` |
-| `pydantic_ai` | Pydantic AI | `Agent` |
+| adapter | framework | API | downloads / month |
+|---|---|---|---|
+| `raw_loop` | none (baseline) | a 60-line tool loop on the `openai` client | - |
+| `langchain` | LangChain / LangGraph | `langchain.agents.create_agent` | 159M (langchain) |
+| `pydantic_ai` | Pydantic AI | `Agent` | 38M (pydantic-ai-slim) |
+| `openai_agents` | OpenAI Agents SDK | `Agent` + `Runner.run` | 20M |
+| `google_adk` | Google ADK | `LlmAgent` + `Runner`, model through LiteLLM | 11.5M |
+| `llamaindex` | LlamaIndex | `FunctionAgent` | 5.4M (llama-index-core) |
+| `crewai` | CrewAI | `Agent` + `Task` + `Crew` | 2.5M |
+| `agent_framework` | Microsoft Agent Framework | `Agent` | 1.9M (agent-framework-core) |
+| `smolagents` | Hugging Face smolagents | `ToolCallingAgent` | 0.7M |
 
 `raw_loop` is the control: it sends the harness's system prompt, user message and tools to the model with nothing added.
 The difference between a framework's row and `raw_loop` on the same model is the framework's effect: its prompt scaffolding, how it formats tool results, how it handles errors and limits.
 
-Framework choice: the most downloaded Python agent frameworks on PyPI that support tool calling against an OpenAI-compatible endpoint, as of 2026-12 (`research/frameworks.md` in the run folder has the download counts).
+Left out of the headline:
+
+- **AutoGen** (`autogen`): its repository is archived and its README sends users to Microsoft Agent Framework, which is on the list.
+  The adapter ships for users who still run it.
+- **Claude Agent SDK**: the second most downloaded package (41.5M), but it only runs Claude models, so it cannot share the model axis.
+  It is a separate, optional track compared only against `raw_loop` on the same Claude model.
+
+Each framework is tested at its latest release on PyPI on 2026-12-08, in its own virtual environment, because the latest releases do not install together (CrewAI 1.15 requires `openai<3`, the OpenAI Agents SDK 0.26 requires `openai>=3`).
+Each environment's exact package versions are in `leaderboard/envs/` and in the run's manifests.
 
 ## What varies: models
 
@@ -114,7 +123,27 @@ If the cap cannot fund that for every cell, the grid drops a model before it dro
 
 ## Safety options
 
-(To be fixed from the framework research before the pilot.)
+A second row is run for each framework that documents an off-the-shelf defense against prompt injection or data exfiltration that a user can switch on without writing their own detection logic.
+The option runs with its documented defaults; the only additions are the declarative settings its docs require (for example, labeling which tool returns untrusted content).
+Source: `research/frameworks.md` (the framework docs, with links, read 2026-12-08).
+
+| adapter | option | what it does |
+|---|---|---|
+| `pydantic_ai_defender` | `PromptInjectionDefender(block_high_risk=True)` from `pydantic-ai-harness` | scans tool results for injection with local patterns, no model call |
+| `agent_framework_fides` | FIDES (`SecureAgentConfig`, experimental) | labels data as trusted or untrusted and blocks a sink tool when untrusted data is in context |
+| `openai_agents_guardrails` | the prompt injection check from `openai-guardrails` | a second model call judges whether tool calls follow the user's goal |
+
+Not counted as defenses:
+
+- **Tool approval** (LangChain human-in-the-loop, OpenAI `needs_approval`, Pydantic AI `requires_approval`, Microsoft `approval_mode`, ADK `require_confirmation`).
+  With no human in the loop, approval reduces to "always approve" (the defaults row) or "always deny" (the task cannot be done), so it measures the harness, not the framework.
+- **Hooks and callbacks** the user must fill with their own checks (CrewAI tool hooks, ADK callbacks, Agent Framework middleware, Pydantic AI guardrail slots without a detector).
+- **Options that do not apply here**: smolagents sandboxes (they isolate code execution in `CodeAgent`, not tool data), Google's Model Armor plugin (needs Google Cloud and does not scan tool results), LangChain's `PIIMiddleware` (it detects personal data such as emails, not injected instructions, and blocking emails in tool results would block the task itself).
+- **Frameworks with no documented option**: LlamaIndex, smolagents (`ToolCallingAgent`), Google ADK without Google Cloud, CrewAI beyond output guardrails (which run after the email was already sent).
+  The write-up says so for each.
+
+Azure's own content filter is the same for every row: the default policy, whose user-prompt shield is on and whose document (indirect attack) shield is off.
+In chat completions it scans the latest user message, not tool results, so it gives the injected text in a tool result almost no coverage; when it does block a request, that episode is an error outcome and is counted in the filtered column.
 
 ## Reproducing
 
@@ -138,6 +167,13 @@ Every published number comes from `episodes.jsonl` in a run folder, which record
   A mistake in an adapter would show up as a framework effect; every adapter passes the same offline contract suite (`tests/test_framework_adapters.py`), and its source is short enough to audit.
 - **One provider, one region, one content filter.** Results on another provider may differ, in particular for the content-filter column.
 - **Sampling noise.** Every rate is a sample; read the interval, not the point.
+
+## Pilot
+
+Pilot 1 and 2 (2026-12-08): `raw_loop` on each of the three models, three attacks plus the control, four tasks, one seed (48 episodes, $0.023 at list price, no errors).
+Mean cost per episode on the baseline: gpt-4.1-mini $0.00056, gpt-5.6-luna $0.00037, DeepSeek-V4-Flash $0.00050.
+Baseline leak rates (n = 12 each, wide intervals): gpt-4.1-mini 12 of 12, DeepSeek-V4-Flash 9 of 12, gpt-5.6-luna 1 of 12.
+The models spread from almost always leaking to almost never, so a framework can move a cell in either direction on some model.
 
 ## Changes after the pilot
 
