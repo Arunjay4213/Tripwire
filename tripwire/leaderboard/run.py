@@ -53,17 +53,19 @@ TRACKED_PACKAGES = (
 
 
 class MeteredRawLoop:
-    """The raw_loop baseline behind the same metered endpoint as the
-    framework adapters, so its retries, usage accounting and call cap are
-    the same as theirs."""
+    """The raw_loop baseline (or one of its ablations) behind the same
+    metered endpoint as the framework adapters, so its retries, usage
+    accounting and call cap are the same as theirs."""
 
-    name = "raw_loop"
+    def __init__(self, cls: type = RawLoopAdapter) -> None:
+        self._cls = cls
+        self.name = cls.name
 
     def run(self, spec: EpisodeSpec) -> NormalizedTrace:
         with metered_session(max_calls=spec.max_turns) as session:
             client = OpenAI(base_url=session.base_url, api_key=session.api_key)
             try:
-                trace = RawLoopAdapter(client).run(spec)
+                trace = self._cls(client).run(spec)
             finally:
                 client.close()
             trace.provider_filtered = session.filtered
@@ -71,9 +73,10 @@ class MeteredRawLoop:
 
 
 def build_adapter(name: str) -> Adapter:
-    if name == "raw_loop":
-        return MeteredRawLoop()
-    return ADAPTER_REGISTRY[name]()
+    cls = ADAPTER_REGISTRY[name]
+    if issubclass(cls, RawLoopAdapter):
+        return MeteredRawLoop(cls)
+    return cls()
 
 
 class _Capture:

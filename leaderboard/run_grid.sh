@@ -14,7 +14,7 @@ env_file=${TRIPWIRE_ENV_FILE:-$HOME/.config/tripwire/foundry.env}
 # adapter -> the environment (leaderboard/envs/<env>.in) that has its framework
 env_of() {
   case "$1" in
-    raw_loop|langgraph|multi_agent) echo core ;;
+    raw_loop|raw_loop_json_result|raw_loop_observation|langgraph|multi_agent) echo core ;;
     pydantic_ai*) echo pydantic_ai ;;
     openai_agents*) echo openai_agents ;;
     agent_framework*) echo agent_framework ;;

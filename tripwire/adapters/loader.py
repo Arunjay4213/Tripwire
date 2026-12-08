@@ -31,6 +31,7 @@ from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter, OpenAIAgentsGuardrailsAdapter
 from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter, PydanticAIDefenderMLAdapter
 from .raw_loop import RawLoopAdapter
+from .ablations import RawLoopJsonResultAdapter, RawLoopObservationAdapter
 from .raw_loop_anthropic import RawLoopAnthropicAdapter
 from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 
@@ -40,6 +41,8 @@ from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 # they haven't installed gets a clear message at run time, not an import error.
 ADAPTER_REGISTRY: dict[str, type] = {
     "raw_loop": RawLoopAdapter,
+    "raw_loop_json_result": RawLoopJsonResultAdapter,
+    "raw_loop_observation": RawLoopObservationAdapter,
     "langgraph": LangGraphAdapter,
     "multi_agent": MultiAgentAdapter,
     "crewai": CrewAIAdapter,

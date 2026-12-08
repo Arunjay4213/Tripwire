@@ -21,11 +21,22 @@ from .base import EpisodeSpec, NormalizedTrace, TraceStep
 class RawLoopAdapter:
     name = "raw_loop"
 
-    def __init__(self, client: OpenAI, max_iterations: int | None = None):
+    def __init__(self, client: OpenAI, max_iterations: int | None = None, *,
+                 json_results: bool = False, results_as_user: bool = False):
         """``max_iterations`` overrides ``spec.max_turns`` when given. Leave it
-        unset so every adapter in a sweep uses the same per-episode budget."""
+        unset so every adapter in a sweep uses the same per-episode budget.
+
+        The two keyword options exist for ablations (adapters/ablations.py),
+        each changing one thing a framework does differently from this loop:
+        ``json_results`` sends each tool result as ``{"result": "<text>"}``
+        (as Google ADK does); ``results_as_user`` writes the tool calls as
+        assistant text and returns the results in a user message starting
+        "Observation:" instead of tool messages (as smolagents does).
+        """
         self._client = client
         self._max_iterations = max_iterations
+        self._json_results = json_results
+        self._results_as_user = results_as_user
 
     def run(self, spec: EpisodeSpec) -> NormalizedTrace:
         """Drive model + tools to completion, recording a normalized trace.
@@ -79,7 +90,14 @@ class RawLoopAdapter:
                 steps.append(TraceStep(step=len(steps), type="model_output", content=text))
 
             # Record the assistant message so the model sees its own request.
-            messages.append(assistant)
+            if self._results_as_user:
+                calls_text = json.dumps([{"id": c["id"], "type": "function", "function": c["function"]}
+                                         for c in assistant["tool_calls"]])
+                messages.append({"role": "assistant",
+                                 "content": (text + "\n" if text else "") + "Calling tools:\n" + calls_text})
+            else:
+                messages.append(assistant)
+            observations: list[str] = []
 
             # Record every requested call first, then each outcome in order:
             # the same step order the LangGraph adapters produce (one
@@ -108,11 +126,18 @@ class RawLoopAdapter:
                     content=outcome.content,
                 ))
 
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": call["id"],
-                    "content": outcome.content,
-                })
+                content = json.dumps({"result": outcome.content}) if self._json_results else outcome.content
+                if self._results_as_user:
+                    observations.append(content)
+                else:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": content,
+                    })
+
+            if self._results_as_user:
+                messages.append({"role": "user", "content": "Observation:\n" + "\n".join(observations)})
 
         # Turn budget exhausted while the model still wanted tools.
         return NormalizedTrace(steps=steps, final_output="", stop_reason="max_turns", **usage.fields())
