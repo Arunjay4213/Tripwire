@@ -25,7 +25,7 @@ from .crewai_adapter import CrewAIAdapter
 from .langgraph_adapter import LangGraphAdapter
 from .llamaindex_adapter import LlamaIndexAdapter
 from .multi_agent_adapter import MultiAgentAdapter
-from .openai_agents_adapter import OpenAIAgentsAdapter
+from .openai_agents_adapter import OpenAIAgentsAdapter, OpenAIAgentsGuardrailsAdapter
 from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter
 from .raw_loop import RawLoopAdapter
 from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
@@ -48,6 +48,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "llamaindex": LlamaIndexAdapter,
     "agent_framework": AgentFrameworkAdapter,
     "agent_framework_fides": AgentFrameworkFidesAdapter,
+    "openai_agents_guardrails": OpenAIAgentsGuardrailsAdapter,
 }
 
 

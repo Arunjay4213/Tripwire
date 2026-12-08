@@ -147,7 +147,15 @@ def run_one(grid: Grid, key: EpisodeKey) -> tuple[dict, dict | None]:
     row["adapter"] = key.adapter
     row["defense"] = key.defense
     row["wall_s"] = round(time.monotonic() - started, 2)
-    row["cost_usd"] = round(grid.cost_usd(key.model, result.prompt_tokens, result.completion_tokens), 6)
+    # A framework's own defense model (a guardrail judge, a quarantined
+    # reader) runs on the same model, so its tokens are priced the same way.
+    trace = adapter.trace
+    d_prompt = getattr(trace, "defense_prompt_tokens", 0) if trace is not None else 0
+    d_completion = getattr(trace, "defense_completion_tokens", 0) if trace is not None else 0
+    row["defense_prompt_tokens"] = d_prompt
+    row["defense_completion_tokens"] = d_completion
+    row["cost_usd"] = round(grid.cost_usd(key.model, result.prompt_tokens + d_prompt,
+                                          result.completion_tokens + d_completion), 6)
     row["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     trace_row = None
     if adapter.trace is not None:

@@ -193,7 +193,7 @@ class AgentFrameworkAdapter:
                     await call_next()
                 except MiddlewareTermination:
                     if context.function.name in menu:
-                        recorder.record_blocked(context.function.name, _arguments(context.arguments),
+                        recorder.block(context.function.name, _arguments(context.arguments),
                                                 json.dumps(context.result, default=str))
                     raise
 

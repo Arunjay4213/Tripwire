@@ -61,6 +61,7 @@ llamaindex = ["llama-index-core>=0.14.26,<0.15", "llama-index-llms-openai-like>=
 # Framework core + its OpenAI chat-completions client; not the `agent-framework`
 # meta package, which pulls in every integration)
 agent-framework = ["agent-framework-core>=1.27,<2", "agent-framework-openai>=1.18.2,<2"]
+openai-guardrails = ["openai-agents>=0.20,<1", "openai-guardrails>=0.3.6,<0.4"]   # openai_agents_guardrails
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=1.15.50,<2", "matplotlib>=3.8"]

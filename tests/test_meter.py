@@ -93,6 +93,14 @@ def test_a_bad_request_is_passed_through_without_retry(meter, provider):
             _client(s).chat.completions.create(model="fake/resistant", messages=[{"role": "user", "content": "hi"}])
     assert "nope" in str(info.value)
     assert s.retries == 0 and s.filtered == 0
+    assert s.errors == 1   # the provider's error answer is counted
+
+
+def test_a_retried_rate_limit_that_clears_is_not_an_error(meter, provider):
+    provider.fail_next(1, 429)
+    with meter.session() as s:
+        _client(s).chat.completions.create(model="fake/resistant", messages=[{"role": "user", "content": "hi"}])
+    assert s.errors == 0
 
 
 def test_content_filter_rejection_is_counted(meter, provider):
@@ -113,6 +121,7 @@ def test_call_cap_refuses_the_call_past_the_budget(meter, provider):
             client.chat.completions.create(model="fake/resistant", messages=[{"role": "user", "content": "hi"}])
     assert "budget" in str(info.value)
     assert (s.model_calls, s.over_budget) == (2, 1)
+    assert s.errors == 0   # the meter's own refusal is counted as over_budget, not as a provider error
     assert len(provider.requests) == 2   # the refused call never reached the provider
 
 

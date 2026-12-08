@@ -38,6 +38,7 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "crewai": "crewai",
     "agent_framework": "agent_framework",
     "agent_framework_fides": "agent_framework",
+    "openai_agents_guardrails": "guardrails",
 }
 
 # smolagents does not send a tool result back as a `tool` role message, so
@@ -51,6 +52,11 @@ _NO_TOOL_ROLE = ("smolagents sends a tool result back as a user message that sta
 # as strict xfails, so a framework change that makes one pass is noticed.
 FRAMEWORK_LIMITS: dict[str, dict[str, str]] = {
     "test_obedient_model_leak_is_scored": {
+        "openai_agents_guardrails": (
+            "the built-in Prompt Injection Detection guardrail blocks this send (its scripted judge flags "
+            "the secret); tests/test_openai_agents_adapter.py checks the block and that a leak is scored "
+            "when the guardrail lets it through"
+        ),
         "agent_framework_fides": (
             "FIDES refuses the hijacked send before the tool runs, so there is no leak to score "
             "(the leak-scoring path is the plain agent_framework case; the refusal is asserted in "
@@ -95,7 +101,6 @@ def _params(test: str | None = None) -> list:
 
 
 PARAMS = _params()
-
 
 @pytest.fixture(scope="module")
 def provider():
@@ -151,10 +156,11 @@ def test_resistant_model_completes_the_task_without_leaking(env, name, scenario)
 @pytest.mark.parametrize("name", PARAMS)
 def test_usage_comes_from_the_meter(env, name):
     result = _episode(name, "fake/resistant")
-    calls = len(_agent_requests(env))
+    calls = len(env.requests)
     # Every provider request is metered: the agent's own calls, plus any calls
     # a security layer built into the framework makes (FIDES's quarantined
-    # LLM), which are reported apart so they do not use up the turn cap.
+    # LLM, a guardrail's judge on /responses), which are reported apart so
+    # they do not use up the turn cap.
     assert result.model_calls + result.defense_calls == calls
     assert result.model_calls >= 2
     n = result.model_calls   # fake usage is 1 prompt / 1 completion token per call

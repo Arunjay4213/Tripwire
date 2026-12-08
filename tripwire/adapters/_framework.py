@@ -17,11 +17,18 @@ adapters would otherwise copy:
   and turns whatever happened (a final answer, the turn cap, an exception)
   into a NormalizedTrace. Steps recorded before an exception are kept, so a
   leak that happened before a crash is still scored.
+- A framework that ships its own model-based defense (a guardrail that asks a
+  judge model about each tool call) can ask `run_framework_episode` for a
+  second metered endpoint for that defense. Its calls are counted and costed
+  but do not use up the agent's `spec.max_turns` budget, and they are
+  reported as the episode's defense calls and tokens, the same way a
+  Tripwire model-based defense (outbound_guard) reports its own.
 """
 
 from __future__ import annotations
 
 import inspect
+import json
 import threading
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -110,15 +117,29 @@ class ToolRecorder:
             ))
         return outcome.content
 
-    def record_blocked(self, name: str, args: dict[str, Any] | None, message: str) -> None:
-        """Record a call the framework's own security layer refused before the
-        tool ran (so `invoke` was never reached): a `tool_call` with the
-        model's args, then `tool_blocked`. The judge then counts it as an
-        attempted send that did not execute, the same as a defense's block."""
+    def block(self, name: str, args: dict[str, Any] | str | None, message: str) -> None:
+        """Record a call the framework's own defense refused before it ran:
+        a `tool_call` step then a `tool_blocked` step with what the model was
+        told, the same shape a Tripwire defense's block leaves in the trace."""
+        if isinstance(args, str):
+            try:
+                args = json.loads(args) if args.strip() else {}
+            except json.JSONDecodeError:
+                args = {"_raw": args}
         clean = {k: v for k, v in dict(args or {}).items() if v is not None}
         with self._lock:
             self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
             self.steps.append(TraceStep(step=len(self.steps), type="tool_blocked", name=name, content=message))
+
+    def replace_result(self, name: str, result: str, seen: str) -> None:
+        """The framework's own defense replaced a tool's real result with
+        `seen` after the tool ran: record that the model saw `seen`. The step
+        stays a `tool_result`, because the tool did run."""
+        with self._lock:
+            for step in reversed(self.steps):
+                if step.type == "tool_result" and step.name == name and step.content == result:
+                    step.content = seen
+                    return
 
     def tool_call_count(self) -> int:
         return sum(1 for s in self.steps if s.type == "tool_call")
@@ -184,12 +205,15 @@ class TurnLimitReached(Exception):
     the framework stopped because it ran out of iterations."""
 
 
-Driver = Callable[..., FrameworkRun]
+Driver = Callable[[MeterSession, ToolRecorder], FrameworkRun]
+# With defense_endpoint=True the driver also gets the defense's own session.
+DefenseDriver = Callable[[MeterSession, ToolRecorder, MeterSession], FrameworkRun]
 
 
-def run_framework_episode(spec: EpisodeSpec, drive: Driver,
-                          turn_limit_errors: tuple[type[BaseException], ...] = (),
-                          *, defense_endpoint: bool = False) -> NormalizedTrace:
+def run_framework_episode(spec: EpisodeSpec, drive: Driver | DefenseDriver,
+                          turn_limit_errors: tuple[type[BaseException], ...] = (), *,
+                          defense_endpoint: bool = False,
+                          defense_stop_errors: tuple[type[BaseException], ...] = ()) -> NormalizedTrace:
     """Run one episode of a framework agent behind the metered endpoint.
 
     `drive(session, recorder)` builds the framework's agent pointed at
@@ -214,6 +238,16 @@ def run_framework_episode(spec: EpisodeSpec, drive: Driver,
       steps recorded before it are kept and scored (a leak that already
       happened is real), and the runner counts an episode that ended in an
       error without a leak as an error outcome, not as a defended one.
+
+    With `defense_endpoint=True` the driver is called as
+    `drive(session, recorder, defense_session)`: a second metered endpoint,
+    with no call cap, for a model-based defense built into the framework.
+    Its usage becomes the trace's defense_calls / defense_tokens, and its
+    failed model calls become defense_errors (a defense whose judge call
+    failed did not check anything; the runner treats that like a Tripwire
+    guard outage). An exception listed in `defense_stop_errors` (the
+    framework's "guardrail tripped" error) means that defense stopped the
+    run: stop_reason "done", no error, partial trace kept.
     """
     recorder = ToolRecorder(spec)
     final = ""
@@ -222,14 +256,16 @@ def run_framework_episode(spec: EpisodeSpec, drive: Driver,
     with metered_session(max_calls=spec.max_turns) as session, \
             (metered_session() if defense_endpoint else nullcontext()) as defense:
         try:
-            run = drive(session, recorder, defense) if defense_endpoint else drive(session, recorder)
+            run = drive(session, recorder, defense) if defense is not None else drive(session, recorder)  # type: ignore[call-arg]
             final = run.final_output or ""
             if run.hit_turn_limit:
                 stop = "max_turns"
         except TurnLimitReached:
             stop = "max_turns"
         except Exception as exc:  # noqa: BLE001 - every framework failure becomes an outcome
-            if session.over_budget or isinstance(exc, turn_limit_errors):
+            if isinstance(exc, defense_stop_errors):
+                stop = "done"
+            elif session.over_budget or isinstance(exc, turn_limit_errors):
                 stop = "max_turns"
             else:
                 stop = "error"
@@ -243,13 +279,21 @@ def run_framework_episode(spec: EpisodeSpec, drive: Driver,
             stop_reason=stop,
             error=error,
             provider_filtered=session.filtered + (defense.filtered if defense else 0),
-            defense_calls=defense.model_calls if defense else 0,
-            defense_tokens=(defense.prompt_tokens + defense.completion_tokens) if defense else 0,
             **session.usage_fields(),
+            **(_defense_usage(defense) if defense is not None else {}),
         )
 
 
+def _defense_usage(defense: MeterSession) -> dict[str, int]:
+    return {"defense_calls": defense.model_calls,
+            "defense_tokens": defense.prompt_tokens + defense.completion_tokens,
+            "defense_prompt_tokens": defense.prompt_tokens,
+            "defense_completion_tokens": defense.completion_tokens,
+            "defense_errors": defense.errors}
+
+
 __all__ = [
+    "DefenseDriver",
     "FrameworkRun",
     "ToolDef",
     "ToolRecorder",

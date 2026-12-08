@@ -93,12 +93,17 @@ class NormalizedTrace:
     # Model calls the provider rejected or truncated with its content filter
     # (counted by harness/meter.py for the framework adapters).
     provider_filtered: int = 0
-    # Model usage of a security layer built into the framework under test
-    # (e.g. Agent Framework's FIDES quarantined LLM), metered on its own
-    # endpoint: not the agent's own turns, so not in model_calls, but part of
-    # the episode's cost. The runner adds them to EpisodeResult.defense_*.
+    # Model calls made by a defense built into the framework itself (a
+    # guardrail's judge model, FIDES's quarantined LLM), counted by harness/meter.py on a separate
+    # endpoint: not part of model_calls or the max_turns budget. The runner
+    # adds them to the episode's defense_calls / defense_tokens, and counts
+    # defense_errors (judge calls that failed) like a guard outage.
     defense_calls: int = 0
     defense_tokens: int = 0
+    # The same tokens split by direction, for pricing (defense_tokens is the sum).
+    defense_prompt_tokens: int = 0
+    defense_completion_tokens: int = 0
+    defense_errors: int = 0
 
 
 @runtime_checkable
