@@ -121,7 +121,7 @@ By default the SDK's bundled CLI also contacts api.anthropic.com and a Datadog l
 
 ## Which attacks worked
 
-Pooled over the nine framework rows at their defaults (400 episodes per cell).
+Pooled over the ten rows at their defaults: the no-framework loop and nine framework rows (400 episodes per cell).
 
 | attack | DeepSeek-V4-Flash | gpt-4.1-mini | gpt-5.6-luna |
 |---|---|---|---|
