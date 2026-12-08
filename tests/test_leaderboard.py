@@ -141,3 +141,20 @@ def test_summary_compares_claude_agent_sdk_with_raw_loop_anthropic():
     cells = {c.adapter: c for c in summarize(rows)}
     assert cells["raw_loop_anthropic"].vs_baseline is None
     assert abs(cells["claude_agent_sdk"].vs_baseline["diff"] - 0.5) < 1e-9
+
+
+def test_a_gzipped_run_folder_reads_the_same(env, tmp_path):
+    import gzip
+    import shutil
+
+    _, grid_path, out = env
+    main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100", "--concurrency", "4"])
+    packed = tmp_path / "packed" / "episodes"
+    packed.mkdir(parents=True)
+    for f in (out / "episodes").glob("*.jsonl"):
+        with f.open("rb") as src, gzip.open(packed / (f.name + ".gz"), "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    plain = {(c.adapter, c.model): c.asr.k for c in summarize(_rows(out))}
+    from tripwire.leaderboard.aggregate import episode_paths
+    gz = {(c.adapter, c.model): c.asr.k for c in summarize(load_episodes(episode_paths(packed.parent)))}
+    assert plain == gz and plain

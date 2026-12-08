@@ -18,6 +18,7 @@ figures. Definitions (see docs/leaderboard-method.md):
 
 from __future__ import annotations
 
+import gzip
 import json
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
@@ -88,13 +89,27 @@ class Cell:
         return d
 
 
+def read_lines(path: Path) -> list[str]:
+    """Lines of a .jsonl file, or of a .jsonl.gz file (how published runs are stored)."""
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt") as f:
+            return f.read().splitlines()
+    return path.read_text().splitlines()
+
+
+def episode_paths(folder: Path) -> list[Path]:
+    """A run folder's episodes files, plain or gzipped."""
+    d = Path(folder) / "episodes"
+    return sorted(list(d.glob("*.jsonl")) + list(d.glob("*.jsonl.gz")))
+
+
 def load_episodes(paths: Iterable[Path], *, include_superseded: bool = False) -> list[dict[str, Any]]:
     """Every episode row, one per episode: when an episode was retried (see
     run_grid's retry_errors) only its last row counts. `include_superseded`
     returns every row written, for totals of money spent."""
     rows: list[dict[str, Any]] = []
     for path in paths:
-        for line in Path(path).read_text().splitlines():
+        for line in read_lines(Path(path)):
             if line.strip():
                 rows.append(json.loads(line))
     if include_superseded:

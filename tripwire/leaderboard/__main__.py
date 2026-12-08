@@ -17,14 +17,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .aggregate import Cell, load_episodes, markdown_report, summarize, write_summary
+from .aggregate import Cell, episode_paths, load_episodes, markdown_report, summarize, write_summary
 from .grid import load_grid
 
 
 def _episode_paths(folders: list[str]) -> list[Path]:
     paths: list[Path] = []
     for folder in folders:
-        paths.extend(sorted((Path(folder) / "episodes").glob("*.jsonl")))
+        paths.extend(episode_paths(Path(folder)))
     return paths
 
 

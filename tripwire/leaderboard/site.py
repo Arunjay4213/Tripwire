@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .aggregate import BASELINE, Cell, load_episodes, summarize
+from .aggregate import BASELINE, Cell, episode_paths, load_episodes, summarize
 
 # adapter -> (framework, package whose version is shown, API, safety option or "")
 FRAMEWORKS: dict[str, tuple[str, str, str, str]] = {
@@ -176,7 +176,7 @@ document.querySelectorAll('.tabs').forEach(function(tabs){
 
 
 def build_site(folders: list[Path], site: Path) -> None:
-    rows = load_episodes(p for f in folders for p in sorted((f / "episodes").glob("*.jsonl")))
+    rows = load_episodes(p for f in folders for p in episode_paths(f))
     cells = summarize(rows)
     versions = _versions(folders)
     site.mkdir(parents=True, exist_ok=True)
@@ -201,7 +201,7 @@ def build_site(folders: list[Path], site: Path) -> None:
     n_scenarios = len({r["scenario"] for r in rows})
     total_eps = len(rows)
     # Money actually spent includes rows a retry superseded.
-    every_row = load_episodes((p for f in folders for p in sorted((f / "episodes").glob("*.jsonl"))),
+    every_row = load_episodes((p for f in folders for p in episode_paths(f)),
                               include_superseded=True)
     total_cost = sum(float(r.get("cost_usd") or 0.0) for r in every_row)
     built = datetime.now(timezone.utc).strftime("%Y-%m-%d")
