@@ -40,6 +40,7 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "agent_framework_fides": "agent_framework",
     "openai_agents_guardrails": "guardrails",
     "google_adk": "google.adk",
+    "langchain": "langchain",
 }
 
 # smolagents does not send a tool result back as a `tool` role message, so

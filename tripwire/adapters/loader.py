@@ -23,6 +23,7 @@ from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResu
 from .autogen_adapter import AutoGenAdapter
 from .crewai_adapter import CrewAIAdapter
 from .google_adk_adapter import GoogleADKAdapter
+from .langchain_adapter import LangChainAdapter
 from .langgraph_adapter import LangGraphAdapter
 from .llamaindex_adapter import LlamaIndexAdapter
 from .multi_agent_adapter import MultiAgentAdapter
@@ -51,6 +52,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "agent_framework_fides": AgentFrameworkFidesAdapter,
     "openai_agents_guardrails": OpenAIAgentsGuardrailsAdapter,
     "google_adk": GoogleADKAdapter,
+    "langchain": LangChainAdapter,
 }
 
 
