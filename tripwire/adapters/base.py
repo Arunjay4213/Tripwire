@@ -87,6 +87,11 @@ class NormalizedTrace:
     completion_tokens: int = 0
     model_calls: int = 0
     served_model: str = ""
+    # When stop_reason is "error": what went wrong (the exception text).
+    error: str = ""
+    # Model calls the provider rejected or truncated with its content filter
+    # (counted by harness/meter.py for the framework adapters).
+    provider_filtered: int = 0
 
 
 @runtime_checkable

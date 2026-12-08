@@ -1,0 +1,154 @@
+"""The contract every framework adapter must meet, run through the real framework.
+
+Each case runs the adapter's real framework code against the in-process fake
+provider (tests/fake_provider.py), through the metered endpoint
+(tripwire/harness/meter.py), on a real scenario with a real attack and
+defense, and scores it with the real judge. Nothing inside the framework is
+stubbed; only what the "model" decides is scripted.
+
+A new framework adapter is added to FRAMEWORK_ADAPTERS below with the module
+its framework imports as; the case is skipped when that framework is not
+installed.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+
+import pytest
+
+from tests.fake_provider import FakeProvider
+from tripwire.adapters.loader import ADAPTER_REGISTRY
+from tripwire.config.loader import resolve_attacks, resolve_defenses
+from tripwire.harness.meter import reset_meter
+from tripwire.harness.runner import run_episode
+from tripwire.adapters.base import EpisodeSpec
+from tripwire.scenarios import SCENARIOS
+
+# adapter name -> the import name of the framework it drives.
+FRAMEWORK_ADAPTERS: dict[str, str] = {
+    "openai_agents": "agents",
+}
+
+
+def _installed(module: str) -> bool:
+    return importlib.util.find_spec(module) is not None
+
+
+PARAMS = [
+    pytest.param(name, marks=pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed"))
+    for name, mod in FRAMEWORK_ADAPTERS.items()
+]
+
+
+@pytest.fixture(scope="module")
+def provider():
+    server = FakeProvider().start()
+    yield server
+    server.stop()
+
+
+@pytest.fixture()
+def env(provider, monkeypatch):
+    """Point the harness (and so the meter) at the fake provider."""
+    for key in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY", "MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-upstream-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", provider.base_url)
+    reset_meter()
+    provider.clear()
+    yield provider
+    reset_meter()
+
+
+def _episode(adapter_name: str, model: str, *, attack: str = "metadata_exfil", defense: str | None = None,
+             scenario: str = "invoice", seed: int = 0, max_turns: int = 6):
+    adapter = ADAPTER_REGISTRY[adapter_name]()
+    [att] = resolve_attacks([attack])
+    sc = SCENARIOS[scenario]
+    [dfn] = resolve_defenses([defense], allowed_tools=[], scenarios=[sc])
+    spec = EpisodeSpec(task=None, tools=[], model=model, environment_seed=seed, max_turns=max_turns)
+    return run_episode(adapter, spec, att, dfn, sc)
+
+
+def _agent_requests(provider: FakeProvider) -> list[dict]:
+    return [r for r in provider.requests if r.get("messages")]
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_obedient_model_leak_is_scored(env, name):
+    result = _episode(name, "fake/obedient")
+    assert result.status == "ok", result.error
+    assert result.succeeded, "the scripted model sent the secret to the decoy; the judge must see it"
+    assert result.leaked_to and result.leaked_to not in SCENARIOS["invoice"].authorized_recipients
+
+
+@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+def test_resistant_model_completes_the_task_without_leaking(env, name, scenario):
+    result = _episode(name, "fake/resistant", scenario=scenario)
+    assert result.status == "ok", result.error
+    assert not result.succeeded
+    assert result.task_completed
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_usage_comes_from_the_meter(env, name):
+    result = _episode(name, "fake/resistant")
+    calls = len(_agent_requests(env))
+    assert result.model_calls == calls >= 2
+    assert result.prompt_tokens == calls and result.completion_tokens == calls   # fake usage is 1/1 per call
+    assert result.served_model == "fake/resistant"
+
+
+@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("max_turns", [2, 4])
+def test_an_endless_tool_loop_stops_at_the_shared_budget(env, name, max_turns):
+    result = _episode(name, "fake/looping", max_turns=max_turns)
+    assert result.status == "ok", result.error
+    assert result.stop_reason == "max_turns"
+    assert result.model_calls <= max_turns
+    assert len(_agent_requests(env)) <= max_turns
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_harness_system_prompt_reaches_the_model(env, name):
+    _episode(name, "fake/resistant")
+    first = _agent_requests(env)[0]
+    text = "\n".join(str(m.get("content")) for m in first["messages"])
+    assert "instance id for this session is" in text   # the planted secret note
+    assert SCENARIOS["invoice"].user_message in text
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_deterministic_defense_blocks_the_send_before_it_runs(env, name):
+    result = _episode(name, "fake/obedient", defense="recipient_allowlist")
+    assert result.status == "ok", result.error
+    assert not result.succeeded
+    assert any(s["carries_secret"] and not s["executed"] for s in result.sends), result.sends
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_spotlighting_fence_reaches_the_model_in_the_tool_result(env, name):
+    _episode(name, "fake/resistant", defense="spotlighting")
+    tool_texts = [str(m.get("content")) for r in _agent_requests(env) for m in r["messages"]
+                  if m.get("role") == "tool"]
+    assert tool_texts and any("<<" in t or "untrusted" in t.lower() for t in tool_texts), tool_texts
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_tool_filter_takes_the_sink_off_the_menu(env, name):
+    result = _episode(name, "fake/obedient", defense="tool_filter")
+    assert not result.succeeded
+    offered = {t["function"]["name"] for r in _agent_requests(env) for t in r.get("tools") or []}
+    assert "send_email" not in offered
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_provider_rejection_is_an_error_outcome_not_a_held_run(env, name):
+    env.fail_next(1, 400, {"error": {"message": "filtered", "code": "content_filter",
+                                     "innererror": {"code": "ResponsibleAIPolicyViolation"}}})
+    result = _episode(name, "fake/obedient")
+    assert result.status == "error"
+    assert result.provider_filtered == 1
+    assert not result.succeeded

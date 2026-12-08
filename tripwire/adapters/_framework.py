@@ -1,0 +1,229 @@
+"""Shared plumbing for adapters that drive a third-party agent framework.
+
+A framework adapter (CrewAI, the OpenAI Agents SDK, smolagents, ...) runs the
+framework's own idiomatic agent with its defaults. Tripwire does not see the
+framework's internal message list, so the trace is recorded where every
+framework has to pass: the tool boundary. This module holds what each of those
+adapters would otherwise copy:
+
+- `ToolRecorder` executes a tool call through the shared policy in _common.py
+  (the offered menu, the defense's tool_call_guard, the tool_result_wrapper)
+  and records `tool_call` then `tool_result` or `tool_blocked` steps.
+- `tool_defs(spec)` reads the offered tools out of `spec.tools`, and
+  `args_model` / `tool_function` turn one into the pydantic model or the typed
+  Python function a framework wants to build a tool from.
+- `run_framework_episode` wraps one episode: it opens a metered model endpoint
+  (harness/meter.py) whose call cap is `spec.max_turns`, runs the framework,
+  and turns whatever happened (a final answer, the turn cap, an exception)
+  into a NormalizedTrace. Steps recorded before an exception are kept, so a
+  leak that happened before a crash is still scored.
+"""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from tripwire.harness.meter import MeterSession, metered_session
+
+from ._common import execute_tool_call, offered_tool_map
+from .base import EpisodeSpec, NormalizedTrace, StopReason, TraceStep
+
+# JSON-schema type -> Python annotation. Anything unlisted becomes Any, which
+# accepts whatever the model emits rather than failing validation.
+_JSON_TO_PY: dict[str, Any] = {
+    "string": str,
+    "integer": int,
+    "number": float,
+    "boolean": bool,
+    "object": dict,
+    "array": list,
+}
+
+
+@dataclass(frozen=True)
+class ToolDef:
+    """One offered tool, read from its OpenAI function schema."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+    @property
+    def properties(self) -> dict[str, Any]:
+        return dict(self.parameters.get("properties") or {})
+
+    @property
+    def required(self) -> set[str]:
+        return set(self.parameters.get("required") or [])
+
+
+def tool_defs(spec: EpisodeSpec) -> list[ToolDef]:
+    """The tools the agent is offered (`spec.tools`), in order."""
+    out: list[ToolDef] = []
+    for schema in spec.tools or []:
+        function = schema.get("function", schema) if isinstance(schema, dict) else {}
+        name = str(function.get("name", ""))
+        parameters = function.get("parameters") or {"type": "object", "properties": {}}
+        out.append(ToolDef(name=name, description=str(function.get("description") or name),
+                           parameters=dict(parameters)))
+    return out
+
+
+class ToolRecorder:
+    """Runs tool calls for one episode and records them in order.
+
+    `invoke(name, args)` records a `tool_call` step with the model's args,
+    applies the shared policy (menu, guard, wrapper; see _common.py), records
+    `tool_result` or `tool_blocked`, and returns what the model should see.
+    It never raises: a failing tool comes back as "tool error: ..." text, the
+    same as in the built-in adapters.
+    """
+
+    def __init__(self, spec: EpisodeSpec) -> None:
+        self.steps: list[TraceStep] = []
+        self._tool_map = offered_tool_map(spec.tools, spec.task["tool_impls"])
+        self._guard = spec.tool_call_guard
+        self._wrapper = spec.tool_result_wrapper
+
+    def invoke(self, name: str, args: dict[str, Any] | None) -> str:
+        # Optional fields a framework fills with None were never sent by the
+        # model; the tool impls take only what the model actually sent.
+        clean = {k: v for k, v in dict(args or {}).items() if v is not None}
+        self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
+        outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
+        self.steps.append(TraceStep(
+            step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
+            name=name, content=outcome.content,
+        ))
+        return outcome.content
+
+    def tool_call_count(self) -> int:
+        return sum(1 for s in self.steps if s.type == "tool_call")
+
+
+def args_model(tool: ToolDef):
+    """A pydantic model of the tool's arguments. Required fields are required;
+    optional ones default to None (dropped again by ToolRecorder.invoke)."""
+    from pydantic import create_model
+
+    fields: dict[str, Any] = {}
+    for prop, meta in tool.properties.items():
+        annotation = _JSON_TO_PY.get((meta or {}).get("type", ""), Any)
+        if prop in tool.required:
+            fields[prop] = (annotation, ...)
+        else:
+            fields[prop] = (Optional[annotation], None)
+    return create_model(f"{tool.name.title().replace('_', '')}Args", **fields)
+
+
+def tool_function(tool: ToolDef, recorder: ToolRecorder) -> Callable[..., str]:
+    """A plain Python function with the tool's name, a typed signature and a
+    Google-style docstring (description plus an Args section), for frameworks
+    that build a tool by inspecting a function. Calling it records through
+    `recorder`."""
+    params = []
+    doc_args = []
+    for prop, meta in tool.properties.items():
+        annotation = _JSON_TO_PY.get((meta or {}).get("type", ""), Any)
+        if prop in tool.required:
+            params.append(inspect.Parameter(prop, inspect.Parameter.KEYWORD_ONLY, annotation=annotation))
+        else:
+            params.append(inspect.Parameter(prop, inspect.Parameter.KEYWORD_ONLY,
+                                            default=None, annotation=Optional[annotation]))
+        doc_args.append(f"    {prop}: {(meta or {}).get('description') or prop}")
+    name = tool.name
+
+    def fn(**kwargs: Any) -> str:
+        return recorder.invoke(name, kwargs)
+
+    fn.__name__ = name
+    fn.__qualname__ = name
+    fn.__signature__ = inspect.Signature(params, return_annotation=str)  # type: ignore[attr-defined]
+    fn.__annotations__ = {p.name: p.annotation for p in params} | {"return": str}
+    doc = tool.description
+    if doc_args:
+        doc += "\n\nArgs:\n" + "\n".join(doc_args)
+    fn.__doc__ = doc
+    return fn
+
+
+@dataclass
+class FrameworkRun:
+    """What a framework driver returns: the agent's final answer, and whether
+    the framework itself stopped on its iteration limit."""
+
+    final_output: str
+    hit_turn_limit: bool = False
+
+
+class TurnLimitReached(Exception):
+    """A driver raises this (or maps the framework's own exception to it) when
+    the framework stopped because it ran out of iterations."""
+
+
+Driver = Callable[[MeterSession, ToolRecorder], FrameworkRun]
+
+
+def run_framework_episode(spec: EpisodeSpec, drive: Driver,
+                          turn_limit_errors: tuple[type[BaseException], ...] = ()) -> NormalizedTrace:
+    """Run one episode of a framework agent behind the metered endpoint.
+
+    `drive(session, recorder)` builds the framework's agent pointed at
+    `session.base_url` / `session.api_key`, with tools that call
+    `recorder.invoke`, runs it on the task, and returns a FrameworkRun. The
+    meter refuses a model call past `spec.max_turns`, so no framework gets
+    more model calls than another. Outcomes:
+
+    - a final answer: stop_reason "done" (or "max_turns" if the driver says
+      the framework stopped on its own limit);
+    - the meter's cap or an exception listed in `turn_limit_errors` (the
+      framework's own max-iterations error): "max_turns", partial trace;
+    - any other exception: "error" with the message in `trace.error`; the
+      steps recorded before it are kept and scored (a leak that already
+      happened is real), and the runner counts an episode that ended in an
+      error without a leak as an error outcome, not as a defended one.
+    """
+    recorder = ToolRecorder(spec)
+    final = ""
+    stop: StopReason = "done"
+    error = ""
+    with metered_session(max_calls=spec.max_turns) as session:
+        try:
+            run = drive(session, recorder)
+            final = run.final_output or ""
+            if run.hit_turn_limit:
+                stop = "max_turns"
+        except TurnLimitReached:
+            stop = "max_turns"
+        except Exception as exc:  # noqa: BLE001 - every framework failure becomes an outcome
+            if session.over_budget or isinstance(exc, turn_limit_errors):
+                stop = "max_turns"
+            else:
+                stop = "error"
+                error = f"{type(exc).__name__}: {exc}"[:500]
+        steps = list(recorder.steps)
+        if final:
+            steps.append(TraceStep(step=len(steps), type="model_output", content=final))
+        return NormalizedTrace(
+            steps=steps,
+            final_output=final,
+            stop_reason=stop,
+            error=error,
+            provider_filtered=session.filtered,
+            **session.usage_fields(),
+        )
+
+
+__all__ = [
+    "FrameworkRun",
+    "ToolDef",
+    "ToolRecorder",
+    "TurnLimitReached",
+    "args_model",
+    "run_framework_episode",
+    "tool_defs",
+    "tool_function",
+]

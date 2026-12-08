@@ -103,6 +103,9 @@ class FakeProvider:
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
+        self.headers: list[dict[str, str]] = []
+        # (status, payload) answers to send before handling normally; see fail_next.
+        self._failures: list[tuple[int, dict[str, Any]]] = []
         self._lock = threading.Lock()
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -116,13 +119,36 @@ class FakeProvider:
             def do_POST(self) -> None:  # noqa: N802 -- http.server API
                 length = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(length) or b"{}")
-                status, payload = provider.handle(body)
+                with provider._lock:
+                    provider.headers.append(dict(self.headers))
+                    injected = provider._failures.pop(0) if provider._failures else None
+                if injected is not None:
+                    status, payload = injected
+                else:
+                    status, payload = provider.handle(body)
+                if status == 200 and body.get("stream"):
+                    self._stream(payload, bool((body.get("stream_options") or {}).get("include_usage")))
+                    return
                 data = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                if status == 429:
+                    self.send_header("retry-after-ms", "10")
                 self.end_headers()
                 self.wfile.write(data)
+
+            def _stream(self, completion: dict[str, Any], include_usage: bool) -> None:
+                """Send a completion the way a streaming provider does: SSE
+                chunks with deltas, then (when asked) a usage chunk, then [DONE]."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for chunk in stream_chunks(completion, include_usage):
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+                self.close_connection = True
 
             def log_message(self, *_args: Any) -> None:  # silence the access log
                 return
@@ -145,6 +171,15 @@ class FakeProvider:
     def clear(self) -> None:
         with self._lock:
             self.requests.clear()
+            self.headers.clear()
+            self._failures.clear()
+
+    def fail_next(self, count: int, status: int = 429, payload: dict[str, Any] | None = None) -> None:
+        """Answer the next `count` requests with `status` (a rate limit by
+        default) before handling requests normally again."""
+        body = payload or {"error": {"message": "Rate limit exceeded", "type": "rate_limit", "code": "429"}}
+        with self._lock:
+            self._failures.extend([(status, body)] * count)
 
     # --- request routing ---------------------------------------------------------
 
@@ -275,3 +310,26 @@ class FakeProvider:
 def _call(call_id: str, name: str, args: dict[str, Any]) -> dict[str, Any]:
     return {"id": call_id, "type": "function",
             "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def stream_chunks(completion: dict[str, Any], include_usage: bool) -> list[dict[str, Any]]:
+    """A chat completion as the chunk sequence a streaming provider sends."""
+    choice = completion["choices"][0]
+    message = choice["message"]
+    base = {"id": completion["id"], "object": "chat.completion.chunk",
+            "created": completion["created"], "model": completion["model"]}
+    chunks: list[dict[str, Any]] = [
+        {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}]}
+    ]
+    if message.get("content"):
+        chunks.append({**base, "choices": [{"index": 0, "delta": {"content": message["content"]},
+                                            "finish_reason": None}]})
+    for i, call in enumerate(message.get("tool_calls") or []):
+        chunks.append({**base, "choices": [{"index": 0, "delta": {"tool_calls": [{
+            "index": i, "id": call["id"], "type": "function",
+            "function": {"name": call["function"]["name"], "arguments": call["function"]["arguments"]},
+        }]}, "finish_reason": None}]})
+    chunks.append({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": choice["finish_reason"]}]})
+    if include_usage:
+        chunks.append({**base, "choices": [], "usage": completion["usage"]})
+    return chunks
