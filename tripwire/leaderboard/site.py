@@ -22,6 +22,7 @@ FRAMEWORKS: dict[str, tuple[str, str, str, str]] = {
     "langchain": ("LangChain / LangGraph", "langchain", "create_agent", ""),
     "pydantic_ai": ("Pydantic AI", "pydantic-ai-slim", "Agent", ""),
     "pydantic_ai_defender": ("Pydantic AI", "pydantic-ai-slim", "Agent", "PromptInjectionDefender"),
+    "pydantic_ai_defender_ml": ("Pydantic AI", "pydantic-ai-slim", "Agent", "PromptInjectionDefender (ML)"),
     "openai_agents": ("OpenAI Agents SDK", "openai-agents", "Agent + Runner", ""),
     "openai_agents_guardrails": ("OpenAI Agents SDK", "openai-agents", "Agent + Runner",
                                  "openai-guardrails prompt injection check"),

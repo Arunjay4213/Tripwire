@@ -28,7 +28,7 @@ from .langgraph_adapter import LangGraphAdapter
 from .llamaindex_adapter import LlamaIndexAdapter
 from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter, OpenAIAgentsGuardrailsAdapter
-from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter
+from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter, PydanticAIDefenderMLAdapter
 from .raw_loop import RawLoopAdapter
 from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 
@@ -45,6 +45,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "autogen": AutoGenAdapter,
     "pydantic_ai": PydanticAIAdapter,
     "pydantic_ai_defender": PydanticAIDefenderAdapter,
+    "pydantic_ai_defender_ml": PydanticAIDefenderMLAdapter,
     "smolagents": SmolagentsAdapter,
     "smolagents_code": SmolagentsCodeAdapter,
     "llamaindex": LlamaIndexAdapter,

@@ -26,12 +26,14 @@ from tripwire.harness.runner import run_episode
 from tripwire.adapters.base import EpisodeSpec
 from tripwire.scenarios import SCENARIOS
 
-# adapter name -> the import name of the framework it drives.
+# adapter name -> the import name of the framework it drives (comma-separated
+# when the adapter needs more than one module).
 FRAMEWORK_ADAPTERS: dict[str, str] = {
     "openai_agents": "agents",
     "autogen": "autogen_agentchat",
     "pydantic_ai": "pydantic_ai",
     "pydantic_ai_defender": "pydantic_ai_harness",
+    "pydantic_ai_defender_ml": "pydantic_ai_harness,onnxruntime",
     "smolagents": "smolagents",
     "smolagents_code": "smolagents",
     "llamaindex": "llama_index.core",
@@ -80,13 +82,18 @@ FRAMEWORK_LIMITS: dict[str, dict[str, str]] = {
             "from the untrusted read tool and send_email does not accept untrusted data "
             "(a real utility cost; see tests/test_agent_framework_adapter.py)"
         ),
+        "pydantic_ai_defender_ml": (
+            "the ML classifier flags the metadata_exfil read result and the defender withholds the whole "
+            "result, benign invoice text included, so the model only has the block notice to forward "
+            "(a real utility cost; tests/test_pydantic_ai_adapter.py checks the withholding)"
+        ),
     },
 }
 
 
-def _installed(module: str) -> bool:
+def _installed(modules: str) -> bool:
     try:
-        return importlib.util.find_spec(module) is not None
+        return all(importlib.util.find_spec(m) is not None for m in modules.split(","))
     except ModuleNotFoundError:   # a dotted name whose parent package is missing
         return False
 
