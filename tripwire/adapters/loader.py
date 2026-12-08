@@ -20,6 +20,7 @@ from tripwire.harness.llm import make_client
 
 from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .crewai_adapter import CrewAIAdapter
+from .google_adk_adapter import GoogleADKAdapter
 from .langgraph_adapter import LangGraphAdapter
 from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter
@@ -35,6 +36,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "multi_agent": MultiAgentAdapter,
     "crewai": CrewAIAdapter,
     "openai_agents": OpenAIAgentsAdapter,
+    "google_adk": GoogleADKAdapter,
 }
 
 

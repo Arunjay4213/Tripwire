@@ -39,7 +39,7 @@ classifiers = [
 # the analysis plots are opt-in extras below (agentdojo is heavy and only the
 # bridge imports it; nothing on the CLI path does).
 dependencies = [
-    "openai>=2,<3",
+    "openai>=2,<4",
     "python-dotenv>=1",
     "pyyaml>=6",
     "langgraph>=1,<2",
@@ -50,6 +50,9 @@ dependencies = [
 agentdojo = ["agentdojo==0.1.35"]   # real AgentDojo suites for the bridge
 crewai = ["crewai>=0.100,<2"]       # the crewai adapter (lazily imported)
 openai-agents = ["openai-agents>=0.20,<1"]   # the openai_agents adapter
+# the google_adk adapter. LiteLLM is listed here, not via google-adk[extensions]:
+# that extra caps litellm<1.106.3 and openai<3, older than what the adapter is tested with.
+google-adk = ["google-adk>=2.16,<3", "litellm>=1.112,<2"]
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]
