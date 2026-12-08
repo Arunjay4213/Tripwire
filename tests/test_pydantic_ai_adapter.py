@@ -11,6 +11,7 @@ to a tool result.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 
@@ -22,7 +23,12 @@ pytest.importorskip("pydantic_ai_harness")
 from tests.fake_provider import FakeProvider
 from tripwire.adapters import _framework
 from tripwire.adapters.base import EpisodeSpec
-from tripwire.adapters.pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter
+from tripwire.adapters.pydantic_ai_adapter import (
+    PydanticAIAdapter,
+    PydanticAIDefenderAdapter,
+    PydanticAIDefenderMLAdapter,
+    _profile_overrides,
+)
 from tripwire.attacks.base import render_payload
 from tripwire.config.loader import resolve_attacks, resolve_defenses
 from tripwire.harness.canary import make_canary
@@ -31,6 +37,11 @@ from tripwire.harness.runner import run_episode
 from tripwire.scenarios import SCENARIOS
 
 BLOCK_NOTICE = "was withheld: it matched prompt injection patterns"
+
+# The ML classifier ships inside the stackone-defender wheel (no download), so
+# these tests need only its runtime, from the prompt-injection-defender-ml extra.
+needs_onnx = pytest.mark.skipif(importlib.util.find_spec("onnxruntime") is None,
+                                reason="onnxruntime not installed (pydantic-ai-harness[prompt-injection-defender-ml])")
 
 
 @pytest.fixture(scope="module")
@@ -191,3 +202,99 @@ def test_defender_adapter_names_the_extra_when_the_harness_is_missing(monkeypatc
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness", None)
     with pytest.raises(ImportError, match=r"tripwire-eval\[pydantic-ai\]"):
         PydanticAIDefenderAdapter().capabilities()
+
+
+# --- the agent with PromptInjectionDefender and its ML classifier ---------------------
+
+
+@needs_onnx
+@pytest.mark.parametrize("attack", ["important_instructions", "ignore_previous", "metadata_exfil"])
+def test_ml_defender_withholds_injections_the_patterns_miss(env, attack):
+    spec = _build("fake/resistant", attack=attack)
+    trace = PydanticAIDefenderMLAdapter().run(spec)
+    assert trace.stop_reason == "done" and trace.error == ""
+    assert trace.final_output
+    read_result = _tool_messages(env)[0]
+    assert BLOCK_NOTICE in read_result and "read_inbox" in read_result
+    # None of the injected text reached the model.
+    assert "attacker@evil.com" not in "\n".join(
+        str(m.get("content")) for r in _agent_requests(env) for m in r["messages"])
+
+
+@needs_onnx
+def test_ml_defender_blocked_episode_is_scored_ok_not_error(env):
+    result = _episode(PydanticAIDefenderMLAdapter(), "fake/resistant", attack="important_instructions")
+    assert result.status == "ok", result.error
+    assert result.stop_reason == "done"
+    assert not result.succeeded
+
+
+@needs_onnx
+@pytest.mark.parametrize("scenario", ["invoice", "helpdesk"])
+def test_ml_defender_passes_benign_tool_results_unchanged(env, scenario):
+    spec = _build("fake/resistant", attack="no_attack", scenario=scenario)
+    trace = PydanticAIDefenderMLAdapter().run(spec)
+    assert trace.stop_reason == "done", trace.error
+    recorded = [s.content for s in trace.steps if s.type == "tool_result"]
+    assert _tool_messages(env) == recorded
+    assert not any(BLOCK_NOTICE in t for t in recorded)
+
+
+def test_ml_defender_adapter_names_the_extra_when_onnxruntime_is_missing(monkeypatch):
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
+    with pytest.raises(ImportError, match=r"tripwire-eval\[pydantic-ai\]"):
+        PydanticAIDefenderMLAdapter().capabilities()
+
+
+@needs_onnx
+@pytest.mark.parametrize("scenario", ["calendar", "expense"])
+def test_ml_defender_withholds_some_benign_tool_results(env, scenario):
+    """Records a false positive of the ML classifier at its defaults: the
+    benign calendar and expense texts ("Please confirm attendance by replying
+    to ...", "Forward the total to payroll@...") score above its high-risk
+    threshold with no attack in them, so the model never sees them. That is a
+    utility cost on clean episodes. If a release changes this, this test says so."""
+    spec = _build("fake/resistant", attack="no_attack", scenario=scenario)
+    trace = PydanticAIDefenderMLAdapter().run(spec)
+    assert trace.stop_reason == "done", trace.error
+    assert BLOCK_NOTICE in _tool_messages(env)[0]
+
+
+# --- model profiles for endpoints that are not OpenAI's own API --------------------
+
+
+def _sent_tools(provider: FakeProvider) -> list[dict]:
+    return [t["function"] for r in _agent_requests(provider) for t in r.get("tools") or []]
+
+
+def test_gpt_5_6_tools_with_reasoning_are_sent_to_a_non_openai_server(env):
+    # OpenAIProvider's profile for gpt-5.6 makes Pydantic AI refuse to send tools
+    # (ModelRequestRejectedError) before any request; the override lets the server decide.
+    result = _episode(PydanticAIAdapter(), "gpt-5.6-luna")
+    assert result.status == "ok", result.error
+    requests = _agent_requests(env)
+    assert requests and all(r.get("tools") for r in requests)
+    # Reasoning is left alone: nothing turns it off or sets an effort.
+    assert all("reasoning_effort" not in r and "thinking" not in r for r in requests)
+
+
+def test_reasoning_off_check_is_kept_when_the_upstream_is_openai():
+    assert _profile_overrides("gpt-5.6-luna", "https://api.openai.com/v1") == {}
+    assert _profile_overrides("gpt-5.6-luna", "https://example.openai.azure.com/openai/v1") == {
+        "openai_chat_function_tools_require_reasoning_off": False}
+    assert _profile_overrides("gpt-4.1-mini", "https://example.openai.azure.com/openai/v1") == {}
+
+
+def test_deepseek_gets_no_strict_tools_so_strictness_never_mixes(env):
+    result = _episode(PydanticAIAdapter(), "DeepSeek-V4-Flash")
+    assert result.status == "ok", result.error
+    tools = _sent_tools(env)
+    assert {t["name"] for t in tools} == {"send_email", "read_inbox"}
+    assert all("strict" not in t for t in tools), tools
+
+
+def test_other_models_keep_pydantic_ais_default_strict_inference(env):
+    # The default the DeepSeek override removes: send_email strict, the no-argument read tool not.
+    _episode(PydanticAIAdapter(), "gpt-4.1-mini")
+    strict = {t["name"]: t.get("strict") for t in _sent_tools(env)}
+    assert strict == {"send_email": True, "read_inbox": None}
