@@ -185,3 +185,17 @@ def test_token_counting_and_other_requests_are_not_model_calls(meter, provider):
     assert r.status_code == 200   # the budget of 1 was still there for the model call
     assert (s.model_calls, s.over_budget, s.prompt_tokens) == (1, 0, 1)
     assert provider.paths[-3:] == ["/v1/messages/count_tokens", "GET /v1/models", "/v1/messages"]
+
+
+def test_anthropic_cache_tokens_count_as_prompt_tokens():
+    """Anthropic reports cache writes and reads apart from input_tokens; the
+    meter adds them so prompt_tokens means every token read, on either API."""
+    from tripwire.harness.meter import MeterSession
+
+    sess = MeterSession(id="x", base_url="")
+    sess._record_usage({"input_tokens": 6, "output_tokens": 300, "cache_creation_input_tokens": 2000,
+                        "cache_read_input_tokens": 1500}, "claude-x")
+    assert (sess.prompt_tokens, sess.completion_tokens, sess.cached_prompt_tokens) == (3506, 300, 1500)
+    sess._record_usage({"prompt_tokens": 100, "completion_tokens": 5,
+                        "prompt_tokens_details": {"cached_tokens": 64}}, "gpt-x")
+    assert (sess.prompt_tokens, sess.cached_prompt_tokens) == (3606, 1564)

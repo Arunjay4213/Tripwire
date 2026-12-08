@@ -91,7 +91,14 @@ class MeterSession:
                 details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details") or {}
                 if isinstance(details, dict):
                     self.cached_prompt_tokens += int(details.get("cached_tokens") or 0)
-                self.cached_prompt_tokens += int(usage.get("cache_read_input_tokens") or 0)
+                # Anthropic reports prompt-cache writes and reads apart from
+                # input_tokens (OpenAI's prompt_tokens already includes its
+                # cached tokens), so add them: prompt_tokens is then every
+                # token the model read, on either API.
+                cache_read = int(usage.get("cache_read_input_tokens") or 0)
+                cache_write = int(usage.get("cache_creation_input_tokens") or 0)
+                self.prompt_tokens += cache_read + cache_write
+                self.cached_prompt_tokens += cache_read
             if isinstance(model, str) and model:
                 self.served_model = model
 
