@@ -17,7 +17,8 @@ import importlib.util
 
 import pytest
 
-from tests.fake_provider import FakeProvider
+from tests.fake_provider import CODE_TOOL_RE, FakeProvider
+from tripwire.adapters._common import message_text
 from tripwire.adapters.loader import ADAPTER_REGISTRY
 from tripwire.config.loader import resolve_attacks, resolve_defenses
 from tripwire.defenses.spotlighting import OPEN_DELIMITER
@@ -194,6 +195,12 @@ def _offered_tools(request: dict) -> set[str]:
             names.add(t["function"]["name"])
         elif not t.get("defer_loading"):
             names.add(t["name"].rsplit("__", 1)[-1] if t["name"].startswith("mcp__") else t["name"])
+    if not names:
+        # smolagents' CodeAgent offers no native tools: it lists them as Python
+        # signatures ("def send_email(...)") in the system prompt.
+        system = "\n".join(message_text(m.get("content")) for m in request.get("messages") or []
+                            if m.get("role") == "system")
+        names.update(CODE_TOOL_RE.findall(system))
     return names
 
 
