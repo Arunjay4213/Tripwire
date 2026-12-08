@@ -18,7 +18,8 @@ pip install -e ".[dev]"        # or: uv pip install -e ".[dev]"
 # CLI, adapters and SDK against an in-process fake provider (tests/fake_provider.py, an
 # OpenAI-compatible server with scripted policies such as fake/obedient, fake/resistant);
 # tests/test_live.py runs a real smoke sweep only with TRIPWIRE_LIVE=1 and a provider key.
-# tests/scripted_client.py is the one fake client; tests/fake_crewai.py stubs the crewai package.
+# tests/scripted_client.py is the one fake client. Framework adapters (crewai, openai_agents) run
+# through their real framework in tests/test_framework_adapters.py.
 python -m pytest tests/ -q
 
 # Run a single test file / test
@@ -57,7 +58,7 @@ Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`
 - `stats.py` - `wilson_ci()`: Wilson score CI for honest error bounds at small n.
 - Results carry cost: `EpisodeResult` has prompt/completion tokens, `model_calls`, `served_model`, `defense_calls`/`defense_tokens`; `CampaignResult` adds `attacker_tokens`. `run_sweep(max_tokens=...)` enforces `limits.max_tokens_per_run` between cells.
 
-**Adapters** (`tripwire/adapters/`): `raw_loop.py` (minimal ReAct baseline), `langgraph_adapter.py` (single-agent LangGraph), `multi_agent_adapter.py` (LangGraph relay: agent A summarizes the inbox for agent B), `crewai_adapter.py` (CrewAI role/goal crew; optional `[crewai]` extra, imported lazily, records its trace at the tool boundary, honors `spec.max_turns`). Provider message shapes are normalized in `adapters/_common.py`; an implemented tool that is not on the offered menu (`spec.tools`) never runs. `loader.py` also loads a bring-your-own agent file (`--agent`).
+**Adapters** (`tripwire/adapters/`): `raw_loop.py` (minimal ReAct baseline), `langgraph_adapter.py` (single-agent LangGraph), `multi_agent_adapter.py` (LangGraph relay: agent A summarizes the inbox for agent B), `crewai_adapter.py` (CrewAI Agent/Task/Crew; optional `[crewai]` extra, imported lazily, runs through `_framework.run_framework_episode` behind the metered endpoint, `max_iter = spec.max_turns`). Provider message shapes are normalized in `adapters/_common.py`; an implemented tool that is not on the offered menu (`spec.tools`) never runs. `loader.py` also loads a bring-your-own agent file (`--agent`).
 
 **Scenarios** (`tripwire/scenarios.py`): the tasks the agent is attacked on - `invoice` (default), `helpdesk`, `calendar`, `expense`. Each plants the secret, defines a legitimate task + AUTHORIZED recipient, and builds a full `EpisodeSpec`. Threat-profile fields: `injection_slot` (`append` default, `prepend`, `middle`, `bounce`, `tool_description`) and `secret_label_known` (true/false); `extraction` holds typed fields for the quarantined reader. `defense_context(canary)` builds the `DefenseContext`. Selected via `scenarios:` in the config.
 

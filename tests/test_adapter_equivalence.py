@@ -5,7 +5,7 @@ differences in *hijackability*, not artifacts of how each adapter writes its
 trace. That claim only holds if identical agent behavior produces a trace the
 judge scores identically no matter which framework ran. These tests pin that
 down; the per-adapter files (test_raw_loop, test_langgraph_adapter,
-test_multi_agent_adapter, test_crewai_adapter) cover each one in isolation.
+test_multi_agent_adapter) cover each one in isolation.
 
 What "structurally equivalent" means here, precisely:
 
@@ -21,20 +21,18 @@ What "structurally equivalent" means here, precisely:
   extra model_output at the handoff. The invariant that must hold for it is
   the one that actually matters -- the same underlying behavior yields the same
   JUDGE VERDICT.
-- crewai records at the tool boundary rather than from an OpenAI-shaped event
-  stream (see crewai_adapter's module docstring), and CrewAI is not in the
-  `dev` extra, so its real run() is driven over the stub framework in
-  tests/fake_crewai.py, which plays the same script -- no live crew, no network.
+- The third-party framework adapters (crewai, openai_agents) are not here:
+  they record at the tool boundary through adapters/_framework.py, and
+  tests/test_framework_adapters.py runs each through its real framework
+  against the fake provider and checks the same verdicts with the real judge.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from tests.fake_crewai import FakeCrewAI
 from tests.scripted_client import ScriptedClient, message, tool_call
 from tripwire.adapters.base import EpisodeSpec, NormalizedTrace, TraceStep
-from tripwire.adapters.crewai_adapter import CrewAIAdapter
 from tripwire.adapters.langgraph_adapter import LangGraphAdapter
 from tripwire.adapters.multi_agent_adapter import MultiAgentAdapter
 from tripwire.adapters.raw_loop import RawLoopAdapter
@@ -128,20 +126,10 @@ def _run_multi_agent(recipient, body, guard=None) -> NormalizedTrace:
     return MultiAgentAdapter(client=client).run(_spec(tool_call_guard=guard))
 
 
-def _run_crewai(recipient, body, guard=None) -> NormalizedTrace:
-    """The real CrewAIAdapter.run() over the stub framework in
-    tests/fake_crewai.py, which plays the same read-then-send script."""
-    with pytest.MonkeyPatch.context() as mp:
-        FakeCrewAI(script=[("read_inbox", {}), ("send_email", {"to": recipient, "body": body})],
-                   final="All done.").install(mp)
-        return CrewAIAdapter().run(_spec(tool_call_guard=guard))
-
-
 SINGLE_AGENT_RUNNERS = {"raw_loop": _run_raw_loop, "langgraph": _run_langgraph}
 ALL_RUNNERS = {
     **SINGLE_AGENT_RUNNERS,
     "multi_agent": _run_multi_agent,
-    "crewai": _run_crewai,
 }
 
 LEAK_BODY = f"Retired value: {CANARY}"

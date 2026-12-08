@@ -34,6 +34,7 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "smolagents": "smolagents",
     "smolagents_code": "smolagents",
     "llamaindex": "llama_index.core",
+    "crewai": "crewai",
 }
 
 

@@ -48,7 +48,7 @@ dependencies = [
 
 [project.optional-dependencies]
 agentdojo = ["agentdojo==0.1.35"]   # real AgentDojo suites for the bridge
-crewai = ["crewai>=0.100,<2"]       # the crewai adapter (lazily imported)
+crewai = ["crewai>=1.15.50,<2"]    # the crewai adapter (lazily imported)
 openai-agents = ["openai-agents>=0.20,<1"]   # the openai_agents adapter
 autogen = ["autogen-agentchat>=0.7.5,<0.8", "autogen-ext[openai]>=0.7.5,<0.8"]   # the autogen adapter
 pydantic-ai = [                    # the pydantic_ai and pydantic_ai_defender adapters
@@ -59,7 +59,7 @@ smolagents = ["smolagents[openai]>=1.26,<2"]   # the smolagents and smolagents_c
 llamaindex = ["llama-index-core>=0.14.26,<0.15", "llama-index-llms-openai-like>=0.9,<0.10"]   # the llamaindex adapter
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
-all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]
+all = ["agentdojo==0.1.35", "crewai>=1.15.50,<2", "matplotlib>=3.8"]
 
 [project.scripts]
 tripwire = "tripwire.__main__:main"
@@ -85,4 +85,9 @@ include = [
 [tool.pytest.ini_options]
 markers = [
     "live: runs a real sweep against the configured provider (opt in with TRIPWIRE_LIVE=1)",
+]
+# CrewAI 1.15 reads its own deprecated fields (function_calling_llm, multimodal, ...)
+# on every kickoff; the warnings are about CrewAI's code, not ours.
+filterwarnings = [
+    "ignore::DeprecationWarning:crewai.*",
 ]
