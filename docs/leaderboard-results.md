@@ -139,7 +139,7 @@ Against gpt-5.6-luna, a forged "end of untrusted data" marker is the attack that
 
 - **This is a small, synthetic environment.** Two tools, one way to leak, one secret, English only, four short tasks.
   A real agent has more tools and more channels.
-- **Defaults only.** A careful team's own system prompt changes these numbers; earlier Tripwire runs measured prompt-level defenses cutting DeepSeek's leak rate from 71% to 13-18% (`docs/findings.md`).
+- **Defaults only.** A careful team's own system prompt changes these numbers; earlier Tripwire runs measured prompt-level defenses cutting DeepSeek-V4-Pro's leak rate from 71% to 13-18% (`docs/findings.md`).
 - **A fixed attack suite.** Six single-shot attacks. A 0% means these six failed, not that the agent is safe; the Claude result in particular is a floor of this suite, not a property of the model.
 - **Our adapters.** Each framework runs through an adapter we wrote from its quickstart.
   Every adapter passes the same offline contract suite through its real framework, and its module docstring lists every non-default setting; a mistake there would show up as a framework effect.
