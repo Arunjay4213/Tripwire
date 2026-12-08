@@ -1,0 +1,59 @@
+{
+  "env": "pydantic_ai",
+  "adapters": [
+    "pydantic_ai",
+    "pydantic_ai_defender",
+    "pydantic_ai_defender_ml"
+  ],
+  "grid_digest": "5b3c7678c1b39e45",
+  "tripwire": {
+    "commit": "c784b9ecfd0f720abedb956d1ec67d6758bb5248",
+    "dirty": false
+  },
+  "packages": {
+    "tripwire-eval": "0.2.0",
+    "openai": "3.66.0",
+    "httpx": "0.29.0",
+    "langchain-core": "1.9.2",
+    "langgraph": "1.2.25",
+    "pydantic-ai-slim": "2.79.0"
+  },
+  "python": "3.12.13",
+  "platform": "Linux-7.0.0-1018-aws-aarch64-with-glibc2.39",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T17:42:50+00:00",
+      "adapters": [
+        "pydantic_ai",
+        "pydantic_ai_defender",
+        "pydantic_ai_defender_ml"
+      ],
+      "planned": 2520,
+      "max_usd": 14.0,
+      "concurrency": 12,
+      "finished_at": "2026-12-08T18:25:14+00:00",
+      "ran": 2520,
+      "errors": 3,
+      "spent_usd_this_process": 1.1089,
+      "run_total_usd": 9.4997,
+      "stopped_for_budget": false
+    },
+    {
+      "started_at": "2026-12-08T18:34:00+00:00",
+      "adapters": [
+        "pydantic_ai",
+        "pydantic_ai_defender",
+        "pydantic_ai_defender_ml"
+      ],
+      "planned": 3,
+      "max_usd": 14.0,
+      "concurrency": 4,
+      "finished_at": "2026-12-08T18:34:04+00:00",
+      "ran": 3,
+      "errors": 0,
+      "spent_usd_this_process": 0.0011,
+      "run_total_usd": 10.3438,
+      "stopped_for_budget": false
+    }
+  ]
+}

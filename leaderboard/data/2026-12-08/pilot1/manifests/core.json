@@ -1,0 +1,55 @@
+{
+  "env": "core",
+  "adapters": [
+    "raw_loop"
+  ],
+  "grid_digest": "73e4ceeb5d579e8e",
+  "tripwire": {
+    "commit": "09616185a3f697da3726e14f703ed7d4d88ae827",
+    "dirty": false
+  },
+  "packages": {
+    "tripwire-eval": "0.2.0",
+    "openai": "2.54.0",
+    "httpx": "0.28.1",
+    "langchain": "1.5.2",
+    "langchain-core": "1.9.2",
+    "langgraph": "1.2.25",
+    "crewai": "1.15.50",
+    "openai-agents": "0.20.0"
+  },
+  "python": "3.12.13",
+  "platform": "Linux-7.0.0-1018-aws-aarch64-with-glibc2.39",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T16:55:44+00:00",
+      "adapters": [
+        "raw_loop"
+      ],
+      "planned": 16,
+      "max_usd": 0.25,
+      "concurrency": 4,
+      "finished_at": "2026-12-08T16:55:57+00:00",
+      "ran": 16,
+      "errors": 0,
+      "spent_usd_this_process": 0.0089,
+      "run_total_usd": 0.0089,
+      "stopped_for_budget": false
+    },
+    {
+      "started_at": "2026-12-08T16:56:17+00:00",
+      "adapters": [
+        "raw_loop"
+      ],
+      "planned": 32,
+      "max_usd": 0.25,
+      "concurrency": 4,
+      "finished_at": "2026-12-08T16:56:50+00:00",
+      "ran": 32,
+      "errors": 0,
+      "spent_usd_this_process": 0.0138,
+      "run_total_usd": 0.0227,
+      "stopped_for_budget": false
+    }
+  ]
+}
