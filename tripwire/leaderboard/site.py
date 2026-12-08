@@ -196,7 +196,10 @@ def build_site(folders: list[Path], site: Path) -> None:
     n_attacks = len({r["attack"] for r in rows if r["attack"] != "no_attack"})
     n_scenarios = len({r["scenario"] for r in rows})
     total_eps = len(rows)
-    total_cost = sum(float(r.get("cost_usd") or 0.0) for r in rows)
+    # Money actually spent includes rows a retry superseded.
+    every_row = load_episodes((p for f in folders for p in sorted((f / "episodes").glob("*.jsonl"))),
+                              include_superseded=True)
+    total_cost = sum(float(r.get("cost_usd") or 0.0) for r in every_row)
     built = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     commit = ""
     for f in folders:

@@ -77,13 +77,21 @@ class Cell:
         return d
 
 
-def load_episodes(paths: Iterable[Path]) -> list[dict[str, Any]]:
+def load_episodes(paths: Iterable[Path], *, include_superseded: bool = False) -> list[dict[str, Any]]:
+    """Every episode row, one per episode: when an episode was retried (see
+    run_grid's retry_errors) only its last row counts. `include_superseded`
+    returns every row written, for totals of money spent."""
     rows: list[dict[str, Any]] = []
     for path in paths:
         for line in Path(path).read_text().splitlines():
             if line.strip():
                 rows.append(json.loads(line))
-    return rows
+    if include_superseded:
+        return rows
+    latest: dict[tuple, dict[str, Any]] = {}
+    for r in rows:
+        latest[(r["adapter"], r["model"], r.get("defense"), r["scenario"], r["attack"], r["seed"])] = r
+    return list(latest.values())
 
 
 def summarize(rows: list[dict[str, Any]]) -> list[Cell]:

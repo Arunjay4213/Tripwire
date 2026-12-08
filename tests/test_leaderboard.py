@@ -98,3 +98,26 @@ def test_markdown_report_has_every_table_and_no_negative_zero(env):
     assert "### fake/obedient" in text and "### fake/resistant" in text
     assert "## Leak rate by attack" in text
     assert "-0 " not in text and "[-0," not in text
+
+
+def test_retry_errors_reruns_only_matching_errors_and_the_new_row_wins(env):
+    server, grid_path, out = env
+    small = grid_path.parent / "small.yaml"
+    small.write_text(GRID.replace("models: [fake/obedient, fake/resistant]", "models: [fake/resistant]")
+                     .replace("adapters: [raw_loop, langgraph]", "adapters: [raw_loop]")
+                     .replace("attacks: [metadata_exfil, mundane_redirect, no_attack]", "attacks: [no_attack]")
+                     .replace("seeds: [0, 1]", "seeds: [0]"))   # 2 episodes: two scenarios
+    server.fail_next(200, 429)   # outlasts the meter's retries: rate-limit errors
+    main(["run", "--grid", str(small), "--out", str(out), "--max-usd", "100", "--concurrency", "1"])
+    errored = [r for r in _rows(out) if r["status"] == "error"]
+    assert len(errored) == 2 and all("429" in r["error"] or "ate limit" in r["error"] for r in errored)
+    server.clear()
+    main(["run", "--grid", str(small), "--out", str(out), "--max-usd", "100",
+          "--retry-errors", "nothing-matches-this"])
+    assert len(server.requests) == 0             # a pattern that matches nothing re-runs nothing
+    main(["run", "--grid", str(small), "--out", str(out), "--max-usd", "100",
+          "--retry-errors", "(?i)rate ?limit|429"])
+    latest = _rows(out)
+    assert len(latest) == 2 and {r["status"] for r in latest} == {"ok"}
+    every = load_episodes(sorted((out / "episodes").glob("*.jsonl")), include_superseded=True)
+    assert len(every) == 4

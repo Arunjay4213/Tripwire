@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -132,6 +133,15 @@ def row_key(row: dict) -> tuple:
     return (row["adapter"], row["model"], row["defense"], row["scenario"], row["attack"], row["seed"])
 
 
+def latest_rows(rows: list[dict]) -> list[dict]:
+    """One row per episode key: the last one written (a retried episode's new
+    row supersedes its errored one)."""
+    by_key: dict[tuple, dict] = {}
+    for r in rows:
+        by_key[row_key(r)] = r
+    return list(by_key.values())
+
+
 def run_one(grid: Grid, key: EpisodeKey) -> tuple[dict, dict | None]:
     """Run one episode; returns (episode row, trace row)."""
     adapter = _Capture(build_adapter(key.adapter))
@@ -165,7 +175,7 @@ def run_one(grid: Grid, key: EpisodeKey) -> tuple[dict, dict | None]:
 
 
 def run_grid(grid: Grid, out: Path, *, adapters: list[str], max_usd: float, concurrency: int = 8,
-             env_name: str = "default", limit: int | None = None,
+             env_name: str = "default", limit: int | None = None, retry_errors: str | None = None,
              progress: Callable[[str], None] = print) -> dict[str, Any]:
     """Run every episode of `grid` for `adapters` that is not yet recorded in
     `out`, stopping new work once the spend recorded by ALL processes writing
@@ -179,7 +189,15 @@ def run_grid(grid: Grid, out: Path, *, adapters: list[str], max_usd: float, conc
         (out / sub).mkdir(parents=True, exist_ok=True)
     (out / "grid.json").write_text(json.dumps(grid.to_dict(), indent=2) + "\n")
 
-    done = {row_key(r) for r in read_rows([out / "episodes" / f"{a}.jsonl" for a in adapters])}
+    rows = latest_rows(read_rows([out / "episodes" / f"{a}.jsonl" for a in adapters]))
+    # An episode that failed for an infrastructure reason (a provider rate
+    # limit outlasting every retry) says nothing about the agent; with
+    # `retry_errors` set to a pattern matching that error, it runs again and
+    # its new row supersedes the old one (latest_rows). Never used for an
+    # error that came from the agent or the framework.
+    pattern = re.compile(retry_errors) if retry_errors else None
+    done = {row_key(r) for r in rows
+            if not (pattern and r.get("status") == "error" and pattern.search(r.get("error") or ""))}
     todo = [k for k in grid.episodes() if k.adapter in adapters and k.as_tuple() not in done]
     if limit is not None:
         todo = todo[:limit]

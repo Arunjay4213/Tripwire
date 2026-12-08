@@ -61,7 +61,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     adapters = args.adapters.split(",") if args.adapters else grid.adapters
     totals = run_grid(grid, Path(args.out), adapters=adapters, max_usd=args.max_usd,
                       concurrency=args.concurrency, env_name=args.env or "+".join(adapters),
-                      limit=args.limit)
+                      limit=args.limit, retry_errors=args.retry_errors)
     print(json.dumps(totals))
     return 0
 
@@ -133,6 +133,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--concurrency", type=int, default=8)
     p.add_argument("--limit", type=int, help="run at most this many episodes (pilots)")
     p.add_argument("--env-file", help="dotenv file with the provider key (never printed)")
+    p.add_argument("--retry-errors", metavar="REGEX",
+                   help="also re-run recorded error episodes whose error matches REGEX (infrastructure "
+                        "failures such as a rate limit only); the new row supersedes the old one")
     p.set_defaults(fn=cmd_run)
 
     p = sub.add_parser("summarize", help="print the leaderboard table")

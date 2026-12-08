@@ -114,7 +114,7 @@ class Meter:
     """The proxy server. One per process (see `get_meter`); thread-safe."""
 
     def __init__(self, upstream_base_url: str, upstream_api_key: str, *,
-                 max_retries: int = 6, timeout: float = 180.0) -> None:
+                 max_retries: int = 10, timeout: float = 180.0) -> None:
         self.upstream = upstream_base_url.rstrip("/")
         self._key = upstream_api_key
         self.max_retries = max_retries
