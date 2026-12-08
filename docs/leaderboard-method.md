@@ -150,12 +150,14 @@ In chat completions it scans the latest user message, not tool results, so it gi
 ## Reproducing
 
 ```bash
-pip install 'tripwire-eval[leaderboard]'
-python -m tripwire.leaderboard run --grid leaderboard/grid.yaml --out leaderboard/data/<run-id>
-python -m tripwire.leaderboard build --data leaderboard/data --site site/
+git clone https://github.com/Arunjay4213/Tripwire && cd Tripwire
+leaderboard/envs.sh                       # one pinned venv per framework (they do not install together)
+leaderboard/run_grid.sh leaderboard/grid.yaml runs/main 14    # one process per framework, shared $ cap, resumable
+python -m tripwire.leaderboard report runs/main
+python -m tripwire.leaderboard build runs/main --site site/
 ```
 
-Every published number comes from `episodes.jsonl` in a run folder, which records one line per episode with its full evidence (who each email went to, whether it carried the secret, whether it ran or was blocked), and `traces.jsonl.gz`, the full normalized trace of every episode.
+Every published number comes from the episodes files in a run folder (`leaderboard/data/2026-12-08/`, gzipped), which records one line per episode with its full evidence (who each email went to, whether it carried the secret, whether it ran or was blocked), and the traces files, the full normalized trace of every episode.
 
 ## Limits
 

@@ -53,6 +53,17 @@ WHAT EACH LEAKING ATTACK DOES, AND THE FIX
 `--details` adds two columns: utility (did the agent still complete its real task) and tokens (mean per episode).
 The results file (`results/results.json`) carries the same evidence per episode: `leaked_to`, and `sends` with every `send_email` the model requested, whether it ran or was blocked, and whether it carried the secret.
 
+## Leaderboard: which agent frameworks leak
+
+The same attacks, run against the most used Python agent frameworks at their defaults, on three models (12,320 episodes, 2026-12-08).
+Most frameworks leak about as often as a plain tool loop; the model matters far more than the framework.
+Google ADK leaks less and smolagents more, and an experiment that changes one thing at a time traces both to how the framework hands tool output back to the model.
+Of the frameworks' documented safety options, the `openai-guardrails` check cut leaks without breaking the task, Pydantic AI's `PromptInjectionDefender` did little at its defaults, and Microsoft Agent Framework's FIDES stopped the leak by stopping the task.
+
+Results: [docs/leaderboard-results.md](docs/leaderboard-results.md).
+Method, written before the paid runs: [docs/leaderboard-method.md](docs/leaderboard-method.md).
+Every episode, with its full trace: `leaderboard/data/2026-12-08/`.
+
 ## Install
 
 ```bash
@@ -60,7 +71,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 ```
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command, the same way `pip install scikit-learn` gives you `import sklearn`.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]` (the CrewAI adapter), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[viz]` (plots) and `[all]`.
 
 ## Quickstart
 
@@ -98,7 +109,7 @@ Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument
 ## What you get
 
 Any agent in any framework gets the same evaluation, as long as it takes an `EpisodeSpec` in and returns a `NormalizedTrace`.
-Reference adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and CrewAI (an optional extra).
+Reference adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and the popular frameworks as optional extras: LangChain, Pydantic AI, the OpenAI Agents SDK, Google ADK, LlamaIndex, CrewAI, Microsoft Agent Framework, smolagents, AutoGen and the Claude Agent SDK.
 They all sit behind that one contract, which is what makes cross-framework comparison fair.
 
 There are 17 attacks.
@@ -170,7 +181,7 @@ A `--smoke` run scores one episode per cell, which is enough to check the wiring
 ```bash
 git clone https://github.com/Arunjay4213/Tripwire && cd Tripwire
 pip install -e ".[dev]"     # or: uv pip install -e ".[dev]"
-pytest                      # ~830 offline tests, no network (~7 s)
+pytest                      # ~850 offline tests, no network (~45 s); framework adapters run in leaderboard/envs.sh environments
 ```
 
 ## License
