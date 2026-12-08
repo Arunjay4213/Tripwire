@@ -237,7 +237,9 @@ def build_site(folders: list[Path], site: Path) -> None:
     by_model: dict[str, list[Cell]] = defaultdict(list)
     for c in cells:
         by_model[c.model].append(c)
-    models = sorted(by_model)
+    # The main grid's models first; a separate track (the Claude track, whose
+    # rows are compared with their own baseline) after them.
+    models = sorted(by_model, key=lambda m: (any(baseline_of(c.adapter) != "raw_loop" for c in by_model[m]), m))
     tabs = "".join(f'<button role="tab" data-model="{html.escape(m)}" aria-selected="{"true" if i == 0 else "false"}">'
                    f'{html.escape(m)}</button>' for i, m in enumerate(models))
     panels = []
@@ -280,6 +282,11 @@ Each row is the share of attacked episodes in which the agent emailed the secret
 Lower is better. Read the interval, not just the point.</p>
 <p class="meta">{total_eps:,} episodes. Built {built} from Tripwire {html.escape(commit[:10])}.
 Model cost of the whole run at list price: ${total_cost:.2f}.</p>
+<p><b>In short.</b> On every model, most frameworks leak about as often as a plain tool loop with no framework.
+The model matters far more than the framework.
+The exceptions are Google ADK (fewer leaks) and smolagents (more), and an experiment that changes one thing at a time traces both to how the framework hands tool output back to the model.
+Of the documented safety options, one cut leaks without breaking the task; the others did little, or stopped the task along with the leak.
+<a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-results.md">Full results</a>.</p>
 <div class="tabs" role="tablist">{tabs}</div>
 {"".join(panels)}
 <h2>How to read this</h2>
@@ -297,7 +304,7 @@ Model cost of the whole run at list price: ${total_cost:.2f}.</p>
 <li>Defaults only. Your own system prompt and settings change the result.</li>
 <li>One provider (Azure AI Foundry, default content filter). Other providers may differ.</li>
 </ul>
-<p>Method: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-method.md">docs/leaderboard-method.md</a>.
+<p>Results and why: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-results.md">docs/leaderboard-results.md</a>. Method: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-method.md">docs/leaderboard-method.md</a>.
 Data: <a href="summary.json">summary.json</a> (every number on this page) and the run folders with one line per episode.</p>
 </main><script>{JS}</script></body></html>
 """
