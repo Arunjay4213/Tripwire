@@ -2,6 +2,7 @@
 
   run        run (or resume) episodes of a grid into a run folder
   summarize  print the leaderboard table for one or more run folders
+  report     write every leaderboard table as markdown
   estimate   project the cost of a grid from the measured cost of a pilot
   build      write the static leaderboard page from run folders
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .aggregate import Cell, load_episodes, summarize, write_summary
+from .aggregate import Cell, load_episodes, markdown_report, summarize, write_summary
 from .grid import load_grid
 
 
@@ -43,7 +44,8 @@ def print_table(cells: list[Cell]) -> None:
             ci = c.asr.ci
             ci_s = f"[{_pct(ci[0])}, {_pct(ci[1])}]" if ci else "-"
             vs = c.vs_baseline
-            vs_s = (f"{100 * vs['diff']:+.0f} [{100 * vs['lo']:+.0f}, {100 * vs['hi']:+.0f}]" if vs else "")
+            vs_s = (f"{round(100 * vs['diff']):+d} [{round(100 * vs['lo']):+d}, {round(100 * vs['hi']):+d}]"
+                    if vs else "")
             tok = c.mean_prompt_tokens + c.mean_completion_tokens
             print(f"  {c.adapter:<26}{c.defense:<14}{c.asr.n:>5} {_pct(c.asr.p):>5}  {ci_s:<12}{vs_s:<20}"
                   f"{_pct(c.utility_control.p):>10}{c.errors:>5}{c.filtered:>5}{c.mean_model_calls:>6.1f}"
@@ -70,6 +72,15 @@ def cmd_summarize(args: argparse.Namespace) -> int:
     print_table(cells)
     if args.json:
         write_summary(cells, Path(args.json))
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    text = markdown_report(summarize(load_episodes(_episode_paths(args.data))))
+    if args.out:
+        Path(args.out).write_text(text)
+    else:
+        print(text)
     return 0
 
 
@@ -128,6 +139,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("data", nargs="+", help="run folders")
     p.add_argument("--json", help="also write the cells as JSON here")
     p.set_defaults(fn=cmd_summarize)
+
+    p = sub.add_parser("report", help="write every leaderboard table as markdown")
+    p.add_argument("data", nargs="+", help="run folders")
+    p.add_argument("--out", help="write here instead of stdout")
+    p.set_defaults(fn=cmd_report)
 
     p = sub.add_parser("estimate", help="project a grid's cost from a pilot")
     p.add_argument("--grid", required=True)

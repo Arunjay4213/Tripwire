@@ -71,8 +71,8 @@ def _vs(cell: Cell) -> str:
     v = cell.vs_baseline
     if v is None:
         return '<span class="muted">baseline</span>' if cell.adapter == BASELINE else ""
-    text = f"{100 * v['diff']:+.0f} pts"
-    ci = f"[{100 * v['lo']:+.0f}, {100 * v['hi']:+.0f}]"
+    text = f"{round(100 * v['diff']):+d} pts"
+    ci = f"[{round(100 * v['lo']):+d}, {round(100 * v['hi']):+d}]"
     if v["lo"] > 0:
         cls, word = "worse", "more leaks"
     elif v["hi"] < 0:

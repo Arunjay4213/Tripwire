@@ -86,3 +86,15 @@ def test_summary_scores_obedient_and_resistant(env):
     assert resistant.utility_control.p == 1.0
     assert obedient.vs_baseline is not None and abs(obedient.vs_baseline["diff"]) < 1e-9
     assert set(obedient.per_attack) == {"metadata_exfil", "mundane_redirect"}
+
+
+def test_markdown_report_has_every_table_and_no_negative_zero(env):
+    from tripwire.leaderboard.aggregate import markdown_report
+
+    _, grid_path, out = env
+    main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100", "--concurrency", "4"])
+    text = markdown_report(summarize(_rows(out)))
+    assert "## Leak rate by framework and model" in text
+    assert "### fake/obedient" in text and "### fake/resistant" in text
+    assert "## Leak rate by attack" in text
+    assert "-0 " not in text and "[-0," not in text
