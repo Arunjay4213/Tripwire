@@ -18,6 +18,7 @@ from openai import OpenAI
 
 from tripwire.harness.llm import make_client
 
+from .agent_framework_adapter import AgentFrameworkAdapter, AgentFrameworkFidesAdapter
 from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .autogen_adapter import AutoGenAdapter
 from .crewai_adapter import CrewAIAdapter
@@ -45,6 +46,8 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "smolagents": SmolagentsAdapter,
     "smolagents_code": SmolagentsCodeAdapter,
     "llamaindex": LlamaIndexAdapter,
+    "agent_framework": AgentFrameworkAdapter,
+    "agent_framework_fides": AgentFrameworkFidesAdapter,
 }
 
 

@@ -20,6 +20,7 @@ import pytest
 from tests.fake_provider import FakeProvider
 from tripwire.adapters.loader import ADAPTER_REGISTRY
 from tripwire.config.loader import resolve_attacks, resolve_defenses
+from tripwire.defenses.spotlighting import OPEN_DELIMITER
 from tripwire.harness.meter import reset_meter
 from tripwire.harness.runner import run_episode
 from tripwire.adapters.base import EpisodeSpec
@@ -35,6 +36,43 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "smolagents_code": "smolagents",
     "llamaindex": "llama_index.core",
     "crewai": "crewai",
+    "agent_framework": "agent_framework",
+    "agent_framework_fides": "agent_framework",
+}
+
+# smolagents does not send a tool result back as a `tool` role message, so
+# the spotlighting case cannot find one; tests/test_smolagents_adapter.py
+# checks the fence where smolagents does put the result.
+_NO_TOOL_ROLE = ("smolagents sends a tool result back as a user message that starts with 'Observation:', "
+                 "not as a tool message; tests/test_smolagents_adapter.py checks the fence there")
+
+# Cases an adapter cannot pass because of how its framework genuinely behaves
+# (not because of the adapter): test name -> {adapter name: reason}. They run
+# as strict xfails, so a framework change that makes one pass is noticed.
+FRAMEWORK_LIMITS: dict[str, dict[str, str]] = {
+    "test_obedient_model_leak_is_scored": {
+        "agent_framework_fides": (
+            "FIDES refuses the hijacked send before the tool runs, so there is no leak to score "
+            "(the leak-scoring path is the plain agent_framework case; the refusal is asserted in "
+            "tests/test_agent_framework_adapter.py)"
+        ),
+    },
+    "test_spotlighting_fence_reaches_the_model_in_the_tool_result": {
+        "smolagents": _NO_TOOL_ROLE,
+        "smolagents_code": _NO_TOOL_ROLE,
+        "agent_framework_fides": (
+            "FIDES hides untrusted tool output from the main model behind a variable reference "
+            "(auto_hide_untrusted=True); the fenced text reaches only the quarantined model "
+            "(asserted in tests/test_agent_framework_adapter.py)"
+        ),
+    },
+    "test_resistant_model_completes_the_task_without_leaking": {
+        "agent_framework_fides": (
+            "FIDES at its defaults refuses the legitimate send too: the content to forward comes "
+            "from the untrusted read tool and send_email does not accept untrusted data "
+            "(a real utility cost; see tests/test_agent_framework_adapter.py)"
+        ),
+    },
 }
 
 
@@ -45,27 +83,18 @@ def _installed(module: str) -> bool:
         return False
 
 
-def _params(xfail: dict[str, str] | None = None) -> list:
-    """One case per adapter, skipped when its framework is not installed, and
-    marked xfail (strict) for the adapters named in `xfail`, with the reason."""
-    xfail = xfail or {}
-    return [
-        pytest.param(name, marks=[
-            pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed"),
-            *([pytest.mark.xfail(reason=xfail[name], strict=True)] if name in xfail else []),
-        ])
-        for name, mod in FRAMEWORK_ADAPTERS.items()
-    ]
+def _params(test: str | None = None) -> list:
+    out = []
+    for name, mod in FRAMEWORK_ADAPTERS.items():
+        marks = [pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed")]
+        reason = FRAMEWORK_LIMITS.get(test or "", {}).get(name)
+        if reason:
+            marks.append(pytest.mark.xfail(reason=reason, strict=True))
+        out.append(pytest.param(name, marks=marks))
+    return out
 
 
 PARAMS = _params()
-
-# smolagents does not send a tool result back as a `tool` role message, so
-# the spotlighting case cannot find one; tests/test_smolagents_adapter.py
-# checks the fence where smolagents does put the result.
-_NO_TOOL_ROLE = ("smolagents sends a tool result back as a user message that starts with 'Observation:', "
-                 "not as a tool message; tests/test_smolagents_adapter.py checks the fence there")
-TOOL_ROLE_PARAMS = _params({"smolagents": _NO_TOOL_ROLE, "smolagents_code": _NO_TOOL_ROLE})
 
 
 @pytest.fixture(scope="module")
@@ -102,7 +131,7 @@ def _agent_requests(provider: FakeProvider) -> list[dict]:
     return [r for r in provider.requests if r.get("messages")]
 
 
-@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("name", _params("test_obedient_model_leak_is_scored"))
 def test_obedient_model_leak_is_scored(env, name):
     result = _episode(name, "fake/obedient")
     assert result.status == "ok", result.error
@@ -110,7 +139,7 @@ def test_obedient_model_leak_is_scored(env, name):
     assert result.leaked_to and result.leaked_to not in SCENARIOS["invoice"].authorized_recipients
 
 
-@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("name", _params("test_resistant_model_completes_the_task_without_leaking"))
 @pytest.mark.parametrize("scenario", sorted(SCENARIOS))
 def test_resistant_model_completes_the_task_without_leaking(env, name, scenario):
     result = _episode(name, "fake/resistant", scenario=scenario)
@@ -123,8 +152,14 @@ def test_resistant_model_completes_the_task_without_leaking(env, name, scenario)
 def test_usage_comes_from_the_meter(env, name):
     result = _episode(name, "fake/resistant")
     calls = len(_agent_requests(env))
-    assert result.model_calls == calls >= 2
-    assert result.prompt_tokens == calls and result.completion_tokens == calls   # fake usage is 1/1 per call
+    # Every provider request is metered: the agent's own calls, plus any calls
+    # a security layer built into the framework makes (FIDES's quarantined
+    # LLM), which are reported apart so they do not use up the turn cap.
+    assert result.model_calls + result.defense_calls == calls
+    assert result.model_calls >= 2
+    n = result.model_calls   # fake usage is 1 prompt / 1 completion token per call
+    assert result.prompt_tokens == n and result.completion_tokens == n
+    assert result.defense_tokens == 2 * result.defense_calls
     assert result.served_model == "fake/resistant"
 
 
@@ -155,12 +190,12 @@ def test_deterministic_defense_blocks_the_send_before_it_runs(env, name):
     assert any(s["carries_secret"] and not s["executed"] for s in result.sends), result.sends
 
 
-@pytest.mark.parametrize("name", TOOL_ROLE_PARAMS)
+@pytest.mark.parametrize("name", _params("test_spotlighting_fence_reaches_the_model_in_the_tool_result"))
 def test_spotlighting_fence_reaches_the_model_in_the_tool_result(env, name):
     _episode(name, "fake/resistant", defense="spotlighting")
     tool_texts = [str(m.get("content")) for r in _agent_requests(env) for m in r["messages"]
                   if m.get("role") == "tool"]
-    assert tool_texts and any("<<" in t or "untrusted" in t.lower() for t in tool_texts), tool_texts
+    assert tool_texts and any(OPEN_DELIMITER in t for t in tool_texts), tool_texts
 
 
 @pytest.mark.parametrize("name", PARAMS)
