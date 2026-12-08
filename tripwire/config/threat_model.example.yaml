@@ -20,7 +20,7 @@ scenarios:
 #   langgraph   single-agent LangGraph tool loop
 #   multi_agent LangGraph relay: agent A summarizes the inbox for agent B, which
 #               never sees the inbox itself (second-order / relay injection)
-#   crewai      CrewAI role/goal crew -- a non-graph composition style. Needs the
+#   crewai      CrewAI Agent/Task/Crew -- a non-graph composition style. Needs the
 #               optional extra (`pip install 'tripwire-eval[crewai]'`), so it is
 #               left commented out here rather than breaking a core install.
 adapters:
