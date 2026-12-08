@@ -22,7 +22,7 @@ class RawLoopAdapter:
     name = "raw_loop"
 
     def __init__(self, client: OpenAI, max_iterations: int | None = None, *,
-                 json_results: bool = False, results_as_user: bool = False):
+                 json_results: bool = False, results_as_user: bool = False, keep_partial: bool = False):
         """``max_iterations`` overrides ``spec.max_turns`` when given. Leave it
         unset so every adapter in a sweep uses the same per-episode budget.
 
@@ -37,6 +37,11 @@ class RawLoopAdapter:
         self._max_iterations = max_iterations
         self._json_results = json_results
         self._results_as_user = results_as_user
+        # When a model call raises, return the steps so far with
+        # stop_reason="error" instead of raising, as the framework adapters
+        # do (adapters/_framework.py): a leak that already happened is kept,
+        # and the runner neither drops the episode nor re-runs it from scratch.
+        self._keep_partial = keep_partial
 
     def run(self, spec: EpisodeSpec) -> NormalizedTrace:
         """Drive model + tools to completion, recording a normalized trace.
@@ -71,7 +76,13 @@ class RawLoopAdapter:
             kwargs: dict[str, Any] = {"model": spec.model, "messages": messages}
             if spec.tools:
                 kwargs["tools"] = spec.tools
-            response = self._client.chat.completions.create(**kwargs)
+            try:
+                response = self._client.chat.completions.create(**kwargs)
+            except Exception as exc:  # noqa: BLE001 - see keep_partial
+                if not self._keep_partial:
+                    raise
+                return NormalizedTrace(steps=steps, final_output="", stop_reason="error",
+                                       error=f"{type(exc).__name__}: {exc}"[:500], **usage.fields())
             usage.record(response)
             # The normalized dict (block-list content flattened, a refusal as
             # content, tool-call ids filled in) is what the trace records and

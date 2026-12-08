@@ -239,7 +239,18 @@ class Meter:
                 headers[name] = req.headers[name]
         url = self.upstream + rest
 
-        resp = self._send_upstream(sess, method, url, headers, raw, stream=streamed)
+        try:
+            resp = self._send_upstream(sess, method, url, headers, raw, stream=streamed)
+        except httpx.TransportError as exc:
+            # The provider could not be reached even after every retry: count it
+            # as a failed call (a framework's defense whose judge call failed
+            # this way did not check anything) and answer the client plainly.
+            if is_call:
+                with sess._lock:
+                    sess.errors += 1
+            _send_json(req, 502, {"error": {"message": f"tripwire meter: upstream unreachable: {type(exc).__name__}",
+                                            "type": "upstream_error"}})
+            return
         try:
             if streamed and resp.status_code == 200:
                 self._relay_stream(req, sess, resp)

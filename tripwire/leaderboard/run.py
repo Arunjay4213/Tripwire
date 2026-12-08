@@ -41,6 +41,7 @@ from tripwire.harness.meter import metered_session
 from tripwire.harness.runner import _run_episode_or_error
 from tripwire.scenarios import SCENARIOS
 
+from .aggregate import episode_paths, read_lines
 from .grid import EpisodeKey, Grid
 
 class MeteredRawLoop:
@@ -56,10 +57,14 @@ class MeteredRawLoop:
         with metered_session(max_calls=spec.max_turns) as session:
             client = OpenAI(base_url=session.base_url, api_key=session.api_key)
             try:
-                trace = self._cls(client).run(spec)
+                trace = self._cls(client, keep_partial=True).run(spec)
             finally:
                 client.close()
             trace.provider_filtered = session.filtered
+            # The meter's count covers every call, including one that failed
+            # after the provider had already billed earlier calls.
+            for k, v in session.usage_fields().items():
+                setattr(trace, k, v)
             return trace
 
 
@@ -111,7 +116,7 @@ def read_rows(paths: list[Path]) -> list[dict]:
     for path in paths:
         if not path.exists():
             continue
-        for line in path.read_text().splitlines():
+        for line in read_lines(path):
             if line.strip():
                 try:
                     rows.append(json.loads(line))
@@ -121,7 +126,7 @@ def read_rows(paths: list[Path]) -> list[dict]:
 
 
 def episode_files(out: Path) -> list[Path]:
-    return sorted((out / "episodes").glob("*.jsonl"))
+    return episode_paths(out)
 
 
 def row_key(row: dict) -> tuple:
@@ -159,8 +164,11 @@ def run_one(grid: Grid, key: EpisodeKey) -> tuple[dict, dict | None]:
     d_completion = getattr(trace, "defense_completion_tokens", 0) if trace is not None else 0
     row["defense_prompt_tokens"] = d_prompt
     row["defense_completion_tokens"] = d_completion
+    # A Tripwire defense with its own model (outbound_guard, quarantined_reader)
+    # reports only a token total, so it is priced at the output rate: an upper bound.
+    harness_defense = max(0, result.defense_tokens - d_prompt - d_completion)
     row["cost_usd"] = round(grid.cost_usd(key.model, result.prompt_tokens + d_prompt,
-                                          result.completion_tokens + d_completion), 6)
+                                          result.completion_tokens + d_completion + harness_defense), 6)
     row["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     trace_row = None
     if adapter.trace is not None:
@@ -184,7 +192,8 @@ def run_grid(grid: Grid, out: Path, *, adapters: list[str], max_usd: float, conc
         (out / sub).mkdir(parents=True, exist_ok=True)
     (out / "grid.json").write_text(json.dumps(grid.to_dict(), indent=2) + "\n")
 
-    rows = latest_rows(read_rows([out / "episodes" / f"{a}.jsonl" for a in adapters]))
+    rows = latest_rows(read_rows([p for a in adapters
+                                  for p in (out / "episodes" / f"{a}.jsonl.gz", out / "episodes" / f"{a}.jsonl")]))
     # An episode that failed for an infrastructure reason (a provider rate
     # limit outlasting every retry) says nothing about the agent; with
     # `retry_errors` set to a pattern matching that error, it runs again and

@@ -199,3 +199,17 @@ def test_anthropic_cache_tokens_count_as_prompt_tokens():
     sess._record_usage({"prompt_tokens": 100, "completion_tokens": 5,
                         "prompt_tokens_details": {"cached_tokens": 64}}, "gpt-x")
     assert (sess.prompt_tokens, sess.cached_prompt_tokens) == (3606, 1564)
+
+
+def test_unreachable_upstream_is_counted_as_a_failed_call_not_raised():
+    """A network failure that outlasts every retry is answered with a 502 and
+    counted in session.errors (a framework defense whose judge call failed
+    this way checked nothing; the runner must see that)."""
+    m = Meter("http://127.0.0.1:9/v1", "k", max_retries=0).start()   # port 9: nothing listens
+    try:
+        with m.session() as s:
+            with pytest.raises(Exception):
+                _client(s).chat.completions.create(model="x", messages=[{"role": "user", "content": "hi"}])
+        assert s.errors >= 1
+    finally:
+        m.stop()

@@ -30,12 +30,12 @@ from .raw_loop import RawLoopAdapter
 class RawLoopJsonResultAdapter(RawLoopAdapter):
     name = "raw_loop_json_result"
 
-    def __init__(self, client: Any, max_iterations: int | None = None):
-        super().__init__(client, max_iterations, json_results=True)
+    def __init__(self, client: Any, max_iterations: int | None = None, **kw: Any):
+        super().__init__(client, max_iterations, json_results=True, **kw)
 
 
 class RawLoopObservationAdapter(RawLoopAdapter):
     name = "raw_loop_observation"
 
-    def __init__(self, client: Any, max_iterations: int | None = None):
-        super().__init__(client, max_iterations, results_as_user=True)
+    def __init__(self, client: Any, max_iterations: int | None = None, **kw: Any):
+        super().__init__(client, max_iterations, results_as_user=True, **kw)

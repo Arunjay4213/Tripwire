@@ -100,7 +100,9 @@ def read_lines(path: Path) -> list[str]:
 def episode_paths(folder: Path) -> list[Path]:
     """A run folder's episodes files, plain or gzipped."""
     d = Path(folder) / "episodes"
-    return sorted(list(d.glob("*.jsonl")) + list(d.glob("*.jsonl.gz")))
+    # Gzipped (published) rows first, then plain rows appended after them by a
+    # resumed run, so the latest row per episode wins in load_episodes.
+    return sorted(d.glob("*.jsonl.gz")) + sorted(d.glob("*.jsonl"))
 
 
 def load_episodes(paths: Iterable[Path], *, include_superseded: bool = False) -> list[dict[str, Any]]:
@@ -234,8 +236,8 @@ def markdown_report(cells: list[Cell]) -> str:
         by_key = {(c.adapter, c.model): c for c in cells}
         out.append("\n## Safety options against the same framework at its defaults\n")
         out.append("| option | model | leak rate, defaults | leak rate, option on | difference | task done, no attack "
-                   "(defaults / option) | $ / 1k episodes (defaults / option) |")
-        out.append("|---|---|---|---|---|---|---|")
+                   "(defaults / option) | errors, option on | $ / 1k episodes (defaults / option) |")
+        out.append("|---|---|---|---|---|---|---|---|")
         for c in sorted(safety, key=lambda c: (c.adapter, c.model)):
             base = by_key.get((SAFETY_BASE[c.adapter], c.model))
             if base is None or not base.asr.n or not c.asr.n:
@@ -245,7 +247,7 @@ def markdown_report(cells: list[Cell]) -> str:
             per_k = lambda x: 1000 * x.cost_usd / x.episodes if x.episodes else 0.0  # noqa: E731
             out.append(f"| `{c.adapter}` | {c.model} | {_pct(base.asr.p)} | {_pct(c.asr.p)} | "
                        f"{_diff({'diff': d, 'lo': lo, 'hi': hi})} | {_pct(base.utility_control.p)} / "
-                       f"{_pct(c.utility_control.p)} | {per_k(base):.2f} / {per_k(c):.2f} |")
+                       f"{_pct(c.utility_control.p)} | {c.errors} | {per_k(base):.2f} / {per_k(c):.2f} |")
 
     attacks = sorted({a for c in cells for a in c.per_attack})
     out.append("\n## Leak rate by attack (all frameworks at their defaults, pooled)\n")

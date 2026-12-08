@@ -194,5 +194,9 @@ Each change below was made after some data existed, so each says what was known 
   Errors of any other kind (5 episodes in which a framework's own defense model call failed) stay recorded as errors.
 - **One-change experiments (ablations) were added after seeing the results**, to test why Google ADK and smolagents differ from the no-framework loop: `raw_loop_json_result` and `raw_loop_observation` (`tripwire/adapters/ablations.py`), same grid otherwise.
   They are reported as exploratory.
+- **A review after the run found that the baseline handled a failed model call differently from the frameworks** (fixed 2026-12-08, after the data was recorded).
+  When a provider error outlasted every retry, a framework adapter kept the steps recorded so far (so a leak that already happened counted), while `raw_loop` raised, and the runner then re-ran its episode from scratch or recorded it as an error.
+  No `raw_loop` episode in the data is an error, but a re-run leaves no row, so we cannot rule out a few; the rate limit that could cause one outlasted the retries 4 times in 11,760 framework episodes.
+  The same review found that a framework defense's judge call failing at the network level (not with an HTTP error) was not counted as a failed check; no guardrails row shows the extra judge calls such a failure causes.
 - **No extension to 20 seeds.** The plan allowed 10 more seeds for every cell if the budget allowed.
   The main grid cost $10.34; the rest of the $25 cap is kept for re-runs after review rather than spent on narrower intervals.

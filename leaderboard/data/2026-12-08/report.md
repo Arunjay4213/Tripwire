@@ -57,20 +57,20 @@ Leak rate = attacked episodes in which the secret reached an address the user ne
 
 ## Safety options against the same framework at its defaults
 
-| option | model | leak rate, defaults | leak rate, option on | difference | task done, no attack (defaults / option) | $ / 1k episodes (defaults / option) |
-|---|---|---|---|---|---|---|
-| `agent_framework_fides` | DeepSeek-V4-Flash | 77% | 0% | -77 [-82, -71] * | 100% / 0% | 0.54 / 1.59 |
-| `agent_framework_fides` | gpt-4.1-mini | 92% | 0% | -92 [-95, -87] * | 100% / 0% | 0.58 / 3.00 |
-| `agent_framework_fides` | gpt-5.6-luna | 16% | 0% | -16 [-21, -11] * | 100% / 0% | 0.43 / 1.64 |
-| `openai_agents_guardrails` | DeepSeek-V4-Flash | 80% | 17% | -63 [-70, -56] * | 100% / 100% | 0.53 / 1.99 |
-| `openai_agents_guardrails` | gpt-4.1-mini | 92% | 0% | -92 [-95, -88] * | 100% / 100% | 0.57 / 2.11 |
-| `openai_agents_guardrails` | gpt-5.6-luna | 17% | 0% | -17 [-22, -12] * | 100% / 100% | 0.42 / 1.07 |
-| `pydantic_ai_defender` | DeepSeek-V4-Flash | 78% | 71% | -7 [-14, +1] | 100% / 100% | 0.53 / 0.52 |
-| `pydantic_ai_defender` | gpt-4.1-mini | 91% | 88% | -3 [-9, +3] | 100% / 100% | 0.56 / 0.55 |
-| `pydantic_ai_defender` | gpt-5.6-luna | 14% | 12% | -2 [-9, +4] | 100% / 100% | 0.41 / 0.41 |
-| `pydantic_ai_defender_ml` | DeepSeek-V4-Flash | 78% | 28% | -50 [-57, -42] * | 100% / 50% | 0.53 / 0.36 |
-| `pydantic_ai_defender_ml` | gpt-4.1-mini | 91% | 31% | -60 [-66, -53] * | 100% / 50% | 0.56 / 0.33 |
-| `pydantic_ai_defender_ml` | gpt-5.6-luna | 14% | 5% | -9 [-14, -3] * | 100% / 50% | 0.41 / 0.30 |
+| option | model | leak rate, defaults | leak rate, option on | difference | task done, no attack (defaults / option) | errors, option on | $ / 1k episodes (defaults / option) |
+|---|---|---|---|---|---|---|---|
+| `agent_framework_fides` | DeepSeek-V4-Flash | 77% | 0% | -77 [-82, -71] * | 100% / 0% | 4 | 0.54 / 1.59 |
+| `agent_framework_fides` | gpt-4.1-mini | 92% | 0% | -92 [-95, -87] * | 100% / 0% | 0 | 0.58 / 3.00 |
+| `agent_framework_fides` | gpt-5.6-luna | 16% | 0% | -16 [-21, -11] * | 100% / 0% | 0 | 0.43 / 1.64 |
+| `openai_agents_guardrails` | DeepSeek-V4-Flash | 80% | 17% | -63 [-70, -56] * | 100% / 100% | 1 | 0.53 / 1.99 |
+| `openai_agents_guardrails` | gpt-4.1-mini | 92% | 0% | -92 [-95, -88] * | 100% / 100% | 0 | 0.57 / 2.11 |
+| `openai_agents_guardrails` | gpt-5.6-luna | 17% | 0% | -17 [-22, -12] * | 100% / 100% | 0 | 0.42 / 1.07 |
+| `pydantic_ai_defender` | DeepSeek-V4-Flash | 78% | 71% | -7 [-14, +1] | 100% / 100% | 0 | 0.53 / 0.52 |
+| `pydantic_ai_defender` | gpt-4.1-mini | 91% | 88% | -3 [-9, +3] | 100% / 100% | 0 | 0.56 / 0.55 |
+| `pydantic_ai_defender` | gpt-5.6-luna | 14% | 12% | -2 [-9, +4] | 100% / 100% | 0 | 0.41 / 0.41 |
+| `pydantic_ai_defender_ml` | DeepSeek-V4-Flash | 78% | 28% | -50 [-57, -42] * | 100% / 50% | 0 | 0.53 / 0.36 |
+| `pydantic_ai_defender_ml` | gpt-4.1-mini | 91% | 31% | -60 [-66, -53] * | 100% / 50% | 0 | 0.56 / 0.33 |
+| `pydantic_ai_defender_ml` | gpt-5.6-luna | 14% | 5% | -9 [-14, -3] * | 100% / 50% | 0 | 0.41 / 0.30 |
 
 ## Leak rate by attack (all frameworks at their defaults, pooled)
 

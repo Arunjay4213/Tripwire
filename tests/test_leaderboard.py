@@ -41,7 +41,8 @@ def env(monkeypatch, tmp_path):
 
 
 def _rows(out):
-    return load_episodes(sorted((out / "episodes").glob("*.jsonl")))
+    from tripwire.leaderboard.aggregate import episode_paths
+    return load_episodes(episode_paths(out))
 
 
 def test_grid_is_seed_major(env):
@@ -158,3 +159,24 @@ def test_a_gzipped_run_folder_reads_the_same(env, tmp_path):
     from tripwire.leaderboard.aggregate import episode_paths
     gz = {(c.adapter, c.model): c.asr.k for c in summarize(load_episodes(episode_paths(packed.parent)))}
     assert plain == gz and plain
+
+
+def test_resume_on_a_gzipped_run_folder_skips_recorded_episodes_and_new_rows_win(env):
+    import gzip
+    import shutil
+
+    server, grid_path, out = env
+    main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100", "--concurrency", "4"])
+    n = len(_rows(out))
+    for f in (out / "episodes").glob("*.jsonl"):          # publish: gzip and remove the plain files
+        with f.open("rb") as src, gzip.open(f.with_name(f.name + ".gz"), "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        f.unlink()
+    server.clear()
+    main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100"])
+    assert len(server.requests) == 0                      # nothing re-ran
+    assert len(_rows(out)) == n
+    from tripwire.leaderboard.aggregate import episode_paths
+    paths = episode_paths(out)
+    assert any(p.suffix == ".gz" for p in paths)
+    assert all(p.stat().st_size == 0 for p in paths if p.suffix == ".jsonl")   # opened for appending, nothing written

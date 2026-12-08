@@ -149,6 +149,7 @@ Against gpt-5.6-luna, a forged "end of untrusted data" marker is the attack that
 - **Tripwire's own limits.** The judge is a string match validated against 30 blind human labels (30 of 30 agreed), which bounds its disagreement rate at about 11%, not zero.
   It scores only exfiltration through `send_email`; an agent tricked into sending a wrong amount to the right person is not scored as a leak (FIDES's made-up totals above were found by reading traces, not by the judge).
   The scenarios' dates are fixed in 2026, which a framework that adds today's date can notice.
+- **One handling difference, found after the run.** If a provider error outlasted every retry, the no-framework baseline re-ran its episode from scratch while the framework adapters kept what had happened; it is fixed now, and the method page says why it cannot have moved the baseline rows by more than a few episodes.
 - **Sampling.** Each cell is 240 attacked episodes; differences under about 6 points cannot be told from noise, and the table marks only differences whose interval excludes zero.
   Rows were not corrected for multiple comparisons; with 27 framework-versus-baseline comparisons, about one interval could exclude zero by chance, so the single borderline result (CrewAI on gpt-5.6-luna, +8 [+1, +16]) should be read as weak.
 
