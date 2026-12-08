@@ -53,6 +53,7 @@ The frameworks, with the API used (popularity from PyPI downloads in November 20
 | `crewai` | CrewAI | `Agent` + `Task` + `Crew` | 2.5M |
 | `agent_framework` | Microsoft Agent Framework | `Agent` | 1.9M (agent-framework-core) |
 | `smolagents` | Hugging Face smolagents | `ToolCallingAgent` | 0.7M |
+| `smolagents_code` | Hugging Face smolagents | `CodeAgent` (its flagship: the model writes Python that calls the tools) | (same package) |
 
 `raw_loop` is the control: it sends the harness's system prompt, user message and tools to the model with nothing added.
 The difference between a framework's row and `raw_loop` on the same model is the framework's effect: its prompt scaffolding, how it formats tool results, how it handles errors and limits.
@@ -130,6 +131,7 @@ Source: `research/frameworks.md` (the framework docs, with links, read 2026-12-0
 | adapter | option | what it does |
 |---|---|---|
 | `pydantic_ai_defender` | `PromptInjectionDefender(block_high_risk=True)` from `pydantic-ai-harness` | scans tool results for injection with local patterns, no model call |
+| `pydantic_ai_defender_ml` | the same with `semantic_detection=True` | adds a small local ML classifier (added before the main run; see below) |
 | `agent_framework_fides` | FIDES (`SecureAgentConfig`, experimental) | labels data as trusted or untrusted and blocks a sink tool when untrusted data is in context |
 | `openai_agents_guardrails` | the prompt injection check from `openai-guardrails` | a second model call judges whether tool calls follow the user's goal |
 
