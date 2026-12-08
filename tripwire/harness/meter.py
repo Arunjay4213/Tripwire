@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 import threading
 import time
 import uuid
@@ -93,6 +94,20 @@ class MeterSession:
                 self.served_model = model
 
 
+class _ProxyServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # A client that drops its connection is normal, not a meter error: a
+        # streaming client (the OpenAI SDK under LlamaIndex) stops reading at
+        # "[DONE]" and closes the socket with the chunked terminator unread,
+        # which resets the kept-alive connection. The default handler would
+        # print a traceback to stderr for every such call.
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class Meter:
     """The proxy server. One per process (see `get_meter`); thread-safe."""
 
@@ -105,7 +120,7 @@ class Meter:
         self._lock = threading.Lock()
         self._http = httpx.Client(timeout=timeout, limits=httpx.Limits(max_connections=256,
                                                                        max_keepalive_connections=64))
-        self._server: ThreadingHTTPServer | None = None
+        self._server: _ProxyServer | None = None
 
     # --- lifecycle -------------------------------------------------------------
 
@@ -124,8 +139,7 @@ class Meter:
             def log_message(self, *_args: Any) -> None:
                 return
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._server.daemon_threads = True
+        self._server = _ProxyServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self
 
