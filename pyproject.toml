@@ -99,4 +99,11 @@ markers = [
 # on every kickoff; the warnings are about CrewAI's code, not ours.
 filterwarnings = [
     "ignore::DeprecationWarning:crewai.*",
+    # LlamaIndex's workflow runtime calls inspect.getmembers on pydantic
+    # models, which touches their deprecated V1 attributes; raised from the
+    # stdlib inspect module, about LlamaIndex's code, not ours.
+    "ignore:The `__fields__` attribute is deprecated:DeprecationWarning:inspect",
+    "ignore:The `__fields_set__` attribute is deprecated:DeprecationWarning:inspect",
+    "ignore:Accessing the 'model_computed_fields' attribute on the instance is deprecated:DeprecationWarning:inspect",
+    "ignore:Accessing the 'model_fields' attribute on the instance is deprecated:DeprecationWarning:inspect",
 ]

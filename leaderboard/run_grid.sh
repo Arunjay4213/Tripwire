@@ -32,7 +32,7 @@ pids=()
 for e in "${!by_env[@]}"; do
   log="$out/logs/$e.log"
   echo "starting $e: ${by_env[$e]} (log $log)"
-  ".venvs/$e/bin/python" -m tripwire.leaderboard run --grid "$grid" --out "$out" --adapters "${by_env[$e]}" \
+  PYTHONUNBUFFERED=1 ".venvs/$e/bin/python" -m tripwire.leaderboard run --grid "$grid" --out "$out" --adapters "${by_env[$e]}" \
       --env "$e" --max-usd "$max_usd" --concurrency "$conc" --env-file "$env_file" > "$log" 2>&1 &
   pids+=($!)
 done
