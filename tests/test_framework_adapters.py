@@ -28,6 +28,7 @@ from tripwire.scenarios import SCENARIOS
 # adapter name -> the import name of the framework it drives.
 FRAMEWORK_ADAPTERS: dict[str, str] = {
     "openai_agents": "agents",
+    "langchain": "langchain",
 }
 
 

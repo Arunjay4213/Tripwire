@@ -50,6 +50,7 @@ dependencies = [
 agentdojo = ["agentdojo==0.1.35"]   # real AgentDojo suites for the bridge
 crewai = ["crewai>=0.100,<2"]       # the crewai adapter (lazily imported)
 openai-agents = ["openai-agents>=0.20,<1"]   # the openai_agents adapter
+langchain = ["langchain>=1.5,<2", "langchain-openai>=1.8,<2"]   # the langchain (create_agent) adapter
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]
