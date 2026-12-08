@@ -56,6 +56,7 @@ pydantic-ai = [                    # the pydantic_ai and pydantic_ai_defender ad
     "pydantic-ai-harness[prompt-injection-defender]>=0.79,<1",
 ]
 smolagents = ["smolagents[openai]>=1.26,<2"]   # the smolagents and smolagents_code adapters
+llamaindex = ["llama-index-core>=0.14.26,<0.15", "llama-index-llms-openai-like>=0.9,<0.10"]   # the llamaindex adapter
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]

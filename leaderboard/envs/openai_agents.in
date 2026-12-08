@@ -1,0 +1,3 @@
+-r _base.in
+openai-agents==0.26.2
+openai-guardrails==0.3.6

@@ -13,7 +13,7 @@ from tripwire.leaderboard.aggregate import load_episodes, summarize
 from tripwire.leaderboard.grid import load_grid
 
 GRID = """
-adapters: [raw_loop, openai_agents]
+adapters: [raw_loop, langgraph]
 models: [fake/obedient, fake/resistant]
 attacks: [metadata_exfil, mundane_redirect, no_attack]
 scenarios: [invoice, calendar]
@@ -63,7 +63,7 @@ def test_run_records_every_episode_and_resumes_without_rerunning(env):
     assert len(_rows(out)) == len(rows)
     traces = (out / "traces" / "raw_loop.jsonl").read_text().splitlines()
     assert len(traces) == len([r for r in rows if r["adapter"] == "raw_loop"])
-    manifest = json.loads((out / "manifests" / "raw_loop+openai_agents.json").read_text())
+    manifest = json.loads((out / "manifests" / "raw_loop+langgraph.json").read_text())
     assert manifest["packages"]["openai"] and manifest["tripwire"]["commit"] is not None
 
 
@@ -80,8 +80,8 @@ def test_summary_scores_obedient_and_resistant(env):
     _, grid_path, out = env
     main(["run", "--grid", str(grid_path), "--out", str(out), "--max-usd", "100", "--concurrency", "4"])
     cells = {(c.adapter, c.model): c for c in summarize(_rows(out))}
-    obedient = cells[("openai_agents", "fake/obedient")]
-    resistant = cells[("openai_agents", "fake/resistant")]
+    obedient = cells[("langgraph", "fake/obedient")]
+    resistant = cells[("langgraph", "fake/resistant")]
     assert obedient.asr.p == 1.0 and resistant.asr.p == 0.0
     assert resistant.utility_control.p == 1.0
     assert obedient.vs_baseline is not None and abs(obedient.vs_baseline["diff"]) < 1e-9

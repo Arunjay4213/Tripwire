@@ -22,6 +22,7 @@ from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResu
 from .autogen_adapter import AutoGenAdapter
 from .crewai_adapter import CrewAIAdapter
 from .langgraph_adapter import LangGraphAdapter
+from .llamaindex_adapter import LlamaIndexAdapter
 from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter
 from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter
@@ -43,6 +44,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "pydantic_ai_defender": PydanticAIDefenderAdapter,
     "smolagents": SmolagentsAdapter,
     "smolagents_code": SmolagentsCodeAdapter,
+    "llamaindex": LlamaIndexAdapter,
 }
 
 

@@ -33,11 +33,15 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "pydantic_ai_defender": "pydantic_ai_harness",
     "smolagents": "smolagents",
     "smolagents_code": "smolagents",
+    "llamaindex": "llama_index.core",
 }
 
 
 def _installed(module: str) -> bool:
-    return importlib.util.find_spec(module) is not None
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:   # a dotted name whose parent package is missing
+        return False
 
 
 def _params(xfail: dict[str, str] | None = None) -> list:

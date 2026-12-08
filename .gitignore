@@ -36,3 +36,6 @@ spike/
 
 # local demo-video sandbox
 demo/
+
+# leaderboard per-framework environments (leaderboard/envs.sh)
+.venvs/
