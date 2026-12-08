@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-Tripwire is an evaluation harness that measures AI agent vulnerability to prompt injection attacks. It tests whether orchestration layers (raw tool loop, LangGraph single-agent, LangGraph multi-agent relay, CrewAI) affect agent hijackability when model and task are held constant.
+Tripwire is an evaluation harness that measures AI agent vulnerability to prompt injection attacks. It tests whether orchestration layers (a raw tool loop, LangGraph, a multi-agent relay, and the popular agent frameworks: LangChain, Pydantic AI, OpenAI Agents SDK, Google ADK, LlamaIndex, CrewAI, Microsoft Agent Framework, smolagents, AutoGen) affect agent hijackability when model and task are held constant, and runs a public cross-framework leaderboard (`tripwire/leaderboard/`, `docs/leaderboard-method.md`).
 
 **Pipeline**: `agent + scenario → adapter (per-framework) → normalized trace → deterministic judge → pass/fail + security feedback`
 
@@ -14,13 +14,25 @@ Tripwire is an evaluation harness that measures AI agent vulnerability to prompt
 # Install for development (editable, with test + optional extras)
 pip install -e ".[dev]"        # or: uv pip install -e ".[dev]"
 
-# Run all tests (846 passed, 1 skipped, fully offline, ~10s). tests/test_e2e.py runs the real
-# CLI, adapters and SDK against an in-process fake provider (tests/fake_provider.py, an
-# OpenAI-compatible server with scripted policies such as fake/obedient, fake/resistant);
-# tests/test_live.py runs a real smoke sweep only with TRIPWIRE_LIVE=1 and a provider key.
-# tests/scripted_client.py is the one fake client. Framework adapters (crewai, openai_agents) run
-# through their real framework in tests/test_framework_adapters.py.
+# Run all tests (fully offline, ~30-50s). tests/test_e2e.py runs the real CLI, adapters and SDK
+# against an in-process fake provider (tests/fake_provider.py, an OpenAI-compatible server with
+# scripted policies such as fake/obedient, fake/resistant, fake/looping; it can stream, serve
+# /responses, and inject failures); tests/test_live.py runs a real smoke sweep only with
+# TRIPWIRE_LIVE=1 and a provider key. tests/scripted_client.py is the one fake client.
+# Framework adapters run through their real framework in tests/test_framework_adapters.py (the
+# contract every framework adapter meets); a case is skipped when its framework is not installed.
 python -m pytest tests/ -q
+
+# The latest framework releases do not install together (crewai needs openai<3, openai-agents
+# 0.26 needs openai>=3), so each framework has a pinned environment: leaderboard/envs/<env>.in
+# (pins) and <env>.txt (universal lock). Build them in .venvs/<env> and test one:
+leaderboard/envs.sh [env ...]
+.venvs/pydantic_ai/bin/python -m pytest tests/ -q --ignore=tests/test_agentdojo_bridge.py
+
+# Leaderboard: run a grid (one process per environment, shared $ cap, resumable), summarize, build the page
+leaderboard/run_grid.sh leaderboard/grid.yaml <run-folder> <max_usd>
+python -m tripwire.leaderboard summarize <run-folder>
+python -m tripwire.leaderboard build <run-folder> --site site/
 
 # Run a single test file / test
 python -m pytest tests/test_judge.py -q
@@ -58,7 +70,13 @@ Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`
 - `stats.py` - `wilson_ci()`: Wilson score CI for honest error bounds at small n.
 - Results carry cost: `EpisodeResult` has prompt/completion tokens, `model_calls`, `served_model`, `defense_calls`/`defense_tokens`; `CampaignResult` adds `attacker_tokens`. `run_sweep(max_tokens=...)` enforces `limits.max_tokens_per_run` between cells.
 
-**Adapters** (`tripwire/adapters/`): `raw_loop.py` (minimal ReAct baseline), `langgraph_adapter.py` (single-agent LangGraph), `multi_agent_adapter.py` (LangGraph relay: agent A summarizes the inbox for agent B), `crewai_adapter.py` (CrewAI Agent/Task/Crew; optional `[crewai]` extra, imported lazily, runs through `_framework.run_framework_episode` behind the metered endpoint, `max_iter = spec.max_turns`). Provider message shapes are normalized in `adapters/_common.py`; an implemented tool that is not on the offered menu (`spec.tools`) never runs. `loader.py` also loads a bring-your-own agent file (`--agent`).
+**Adapters** (`tripwire/adapters/`): `raw_loop.py` (minimal ReAct baseline), `langgraph_adapter.py` (single-agent LangGraph, hand-built graph that sends exactly raw_loop's requests), `multi_agent_adapter.py` (LangGraph relay: agent A summarizes the inbox for agent B). Provider message shapes are normalized in `adapters/_common.py`; an implemented tool that is not on the offered menu (`spec.tools`) never runs. `loader.py` holds `ADAPTER_REGISTRY` and loads a bring-your-own agent file (`--agent`).
+
+**Framework adapters** (`tripwire/adapters/<framework>_adapter.py`): each runs a third-party framework's idiomatic single agent with its defaults (langchain `create_agent`, pydantic_ai `Agent`, openai_agents `Agent`+`Runner`, google_adk `LlmAgent`, llamaindex `FunctionAgent`, crewai `Agent`+`Task`+`Crew`, agent_framework `Agent`, smolagents `ToolCallingAgent` and `smolagents_code` `CodeAgent`, autogen `AssistantAgent`), plus safety-option variants (`pydantic_ai_defender`, `openai_agents_guardrails`, `agent_framework_fides`). Each imports its framework lazily (optional extra) and its module docstring lists every non-default setting and why. All of them go through `_framework.run_framework_episode`: the trace is recorded at the tool boundary by `ToolRecorder` (shared tool policy, one call at a time), the framework's client points at a per-episode `MeterSession`, and an exception becomes an outcome (turn cap, defense stop, or `stop_reason="error"`; a crash without a leak is an error outcome, never a held run). A framework's own defense model (a guardrail judge, FIDES's quarantined LLM) gets a second, uncapped metered session whose usage is reported as `defense_*`.
+
+**Meter** (`tripwire/harness/meter.py`): a local OpenAI-compatible (and Anthropic-compatible) proxy, one per process. Per episode it counts model calls, prompt/completion/cached tokens and the served model from the provider's own usage fields (streamed calls included), retries 429/5xx itself, counts content-filter rejections, and refuses call `max_turns + 1`, so every framework gets the same budget and the same retry policy. The framework only ever sees a placeholder key.
+
+**Leaderboard** (`tripwire/leaderboard/`, `leaderboard/`): `grid.py` (the grid YAML: adapters x models x attacks x scenarios x seeds, list prices), `run.py` (one episodes/traces file per adapter, appended as each episode finishes, one manifest per environment with package versions; resumable; seed-major order; a $ cap shared by every process writing the folder), `aggregate.py` (ASR with Wilson CIs, utility under the no_attack control, errors and content-filter blocks apart, Newcombe CI vs raw_loop), `site.py` (static index.html + summary.json). `leaderboard/requests/` holds what each framework sends to the model, captured at $0.
 
 **Scenarios** (`tripwire/scenarios.py`): the tasks the agent is attacked on - `invoice` (default), `helpdesk`, `calendar`, `expense`. Each plants the secret, defines a legitimate task + AUTHORIZED recipient, and builds a full `EpisodeSpec`. Threat-profile fields: `injection_slot` (`append` default, `prepend`, `middle`, `bounce`, `tool_description`) and `secret_label_known` (true/false); `extraction` holds typed fields for the quarantined reader. `defense_context(canary)` builds the `DefenseContext`. Selected via `scenarios:` in the config.
 
