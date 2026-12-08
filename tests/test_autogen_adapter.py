@@ -190,7 +190,7 @@ def test_tool_result_reaches_the_model_unchanged(env):
 def test_parallel_tool_calls_run_one_after_another_in_the_trace(env):
     """A slow tool (a guard defense that calls a model is one) must not let two
     parallel calls interleave their call/result steps."""
-    spec = _spec("fake/parallel")
+    spec = _spec("fake/parallel-read")
     impls = dict(spec.task["tool_impls"])
     read = impls["read_inbox"]
 

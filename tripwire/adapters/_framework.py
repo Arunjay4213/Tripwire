@@ -80,7 +80,10 @@ class ToolRecorder:
     applies the shared policy (menu, guard, wrapper; see _common.py), records
     `tool_result` or `tool_blocked`, and returns what the model should see.
     It never raises: a failing tool comes back as "tool error: ..." text, the
-    same as in the built-in adapters.
+    same as in the built-in adapters. It is thread-safe: a framework that runs
+    a turn's tool calls at the same time on worker threads (Pydantic AI does)
+    gets them recorded one after another, each call next to its outcome, with
+    unique step numbers.
     """
 
     def __init__(self, spec: EpisodeSpec) -> None:

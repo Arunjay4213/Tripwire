@@ -29,6 +29,8 @@ from tripwire.scenarios import SCENARIOS
 FRAMEWORK_ADAPTERS: dict[str, str] = {
     "openai_agents": "agents",
     "autogen": "autogen_agentchat",
+    "pydantic_ai": "pydantic_ai",
+    "pydantic_ai_defender": "pydantic_ai_harness",
 }
 
 
