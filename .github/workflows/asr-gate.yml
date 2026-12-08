@@ -55,6 +55,22 @@ jobs:
   # `pip install` (which runs third-party build hooks) never sees them.
   # workflow_dispatch inputs are passed through env: and quoted, never
   # expanded into the shell script text, so an input cannot inject commands.
+  # Each framework adapter runs through its real framework, at the version the
+  # leaderboard pins, in that framework's own environment (the latest releases
+  # do not install together; see leaderboard/envs.sh). Offline: the fake provider.
+  frameworks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [core, langchain, crewai, openai_agents, autogen, smolagents, llamaindex, pydantic_ai, google_adk,
+              agent_framework]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: leaderboard/envs.sh ${{ matrix.env }}
+      - run: .venvs/${{ matrix.env }}/bin/python -m pytest tests/ -q --ignore=tests/test_agentdojo_bridge.py
+
   asr-gate:
     runs-on: ubuntu-latest
     needs: tests

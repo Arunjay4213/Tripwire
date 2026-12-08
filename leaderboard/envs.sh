@@ -20,7 +20,7 @@ fi
 for env in "${envs[@]}"; do
   in="leaderboard/envs/$env.in"; txt="leaderboard/envs/$env.txt"
   if [[ $lock -eq 1 || ! -f "$txt" ]]; then
-    (cd leaderboard/envs && uv pip compile -q -p 3.12 --no-header "$env.in" -o "$env.txt")
+    (cd leaderboard/envs && uv pip compile -q -p 3.12 --universal --no-header "$env.in" -o "$env.txt")
   fi
   [[ -d ".venvs/$env" ]] || uv venv -q -p 3.12 ".venvs/$env"
   uv pip sync -q --python ".venvs/$env/bin/python" "$txt"

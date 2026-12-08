@@ -40,7 +40,7 @@ certifi==2026.11.20
     #   langchain-core
     #   litellm
     #   requests
-cffi==2.1.1
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via cryptography
 charset-normalizer==3.5.3
     # via requests
@@ -50,6 +50,10 @@ click==8.5.1
     #   huggingface-hub
     #   litellm
     #   uvicorn
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via
+    #   pytest
+    #   tqdm
 cryptography==51.0.1
     # via
     #   authlib
@@ -62,7 +66,7 @@ distro==1.9.0
     #   langsmith
 fastapi==0.165.2
     # via google-adk
-fastuuid==0.14.0
+fastuuid==0.14.0 ; python_full_version < '3.15'
     # via litellm
 filelock==4.3.3
     # via
@@ -91,13 +95,13 @@ h11==0.16.0
     #   uvicorn
 h2==4.4.1
     # via httpx
-hf-xet==1.8.2
+hf-xet==1.8.2 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
     # via huggingface-hub
 hpack==4.2.0
     # via h2
 httpcore==1.0.9
     # via httpx
-httpcore2==2.18.1
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
     # via httpx2
 httpx==0.29.0
     # via
@@ -112,6 +116,8 @@ httpx2==2.18.1
     #   huggingface-hub
     #   langsmith
     #   openai
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+    # via httpx2
 huggingface-hub==2.6.0
     # via
     #   litellm
@@ -220,7 +226,7 @@ pyasn1==0.6.5
     # via pyasn1-modules
 pyasn1-modules==0.4.2
     # via google-auth
-pycparser==3.12
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
 pydantic==2.14.4
     # via
@@ -302,7 +308,7 @@ tokenizers==0.23.3
     # via litellm
 tqdm==4.70.1
     # via huggingface-hub
-truststore==0.10.5
+truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
     #   httpx2
