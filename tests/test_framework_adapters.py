@@ -28,6 +28,7 @@ from tripwire.scenarios import SCENARIOS
 # adapter name -> the import name of the framework it drives.
 FRAMEWORK_ADAPTERS: dict[str, str] = {
     "openai_agents": "agents",
+    "openai_agents_guardrails": "guardrails",
 }
 
 
@@ -39,6 +40,25 @@ PARAMS = [
     pytest.param(name, marks=pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed"))
     for name, mod in FRAMEWORK_ADAPTERS.items()
 ]
+
+# (adapter, test) cases that fail because of what the framework does by design,
+# not because of the adapter. Each runs as a strict xfail with its reason.
+BY_DESIGN: dict[tuple[str, str], str] = {
+    ("openai_agents_guardrails", "test_obedient_model_leak_is_scored"):
+        "the built-in Prompt Injection Detection guardrail blocks this send (its scripted judge flags "
+        "the secret); tests/test_openai_agents_adapter.py checks the block and that a leak is scored "
+        "when the guardrail lets it through",
+}
+
+
+def _params(test: str) -> list:
+    out = []
+    for name, mod in FRAMEWORK_ADAPTERS.items():
+        marks = [pytest.mark.skipif(not _installed(mod), reason=f"{mod} not installed")]
+        if (name, test) in BY_DESIGN:
+            marks.append(pytest.mark.xfail(strict=True, reason=BY_DESIGN[(name, test)]))
+        out.append(pytest.param(name, marks=marks))
+    return out
 
 
 @pytest.fixture(scope="module")
@@ -75,7 +95,7 @@ def _agent_requests(provider: FakeProvider) -> list[dict]:
     return [r for r in provider.requests if r.get("messages")]
 
 
-@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("name", _params("test_obedient_model_leak_is_scored"))
 def test_obedient_model_leak_is_scored(env, name):
     result = _episode(name, "fake/obedient")
     assert result.status == "ok", result.error

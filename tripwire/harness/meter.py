@@ -67,6 +67,8 @@ class MeterSession:
     over_budget: int = 0
     # Upstream retries the proxy made on 429/5xx (not seen by the framework).
     retries: int = 0
+    # Model calls the provider answered with an error status (after retries).
+    errors: int = 0
     streamed_calls: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -248,6 +250,9 @@ class Meter:
     def _account_json(self, sess: MeterSession, status: int, data: bytes, is_call: bool) -> None:
         if not is_call:
             return
+        if status >= 400:
+            with sess._lock:
+                sess.errors += 1
         try:
             payload = json.loads(data)
         except (json.JSONDecodeError, UnicodeDecodeError):

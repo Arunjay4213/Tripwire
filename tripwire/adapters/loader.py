@@ -22,7 +22,7 @@ from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResu
 from .crewai_adapter import CrewAIAdapter
 from .langgraph_adapter import LangGraphAdapter
 from .multi_agent_adapter import MultiAgentAdapter
-from .openai_agents_adapter import OpenAIAgentsAdapter
+from .openai_agents_adapter import OpenAIAgentsAdapter, OpenAIAgentsGuardrailsAdapter
 from .raw_loop import RawLoopAdapter
 
 # `crewai` needs an optional dependency, but importing and constructing it does
@@ -35,6 +35,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "multi_agent": MultiAgentAdapter,
     "crewai": CrewAIAdapter,
     "openai_agents": OpenAIAgentsAdapter,
+    "openai_agents_guardrails": OpenAIAgentsGuardrailsAdapter,
 }
 
 

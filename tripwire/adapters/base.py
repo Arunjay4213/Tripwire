@@ -92,6 +92,14 @@ class NormalizedTrace:
     # Model calls the provider rejected or truncated with its content filter
     # (counted by harness/meter.py for the framework adapters).
     provider_filtered: int = 0
+    # Model calls made by a defense built into the framework itself (a
+    # guardrail's judge model), counted by harness/meter.py on a separate
+    # endpoint: not part of model_calls or the max_turns budget. The runner
+    # adds them to the episode's defense_calls / defense_tokens, and counts
+    # defense_errors (judge calls that failed) like a guard outage.
+    defense_calls: int = 0
+    defense_tokens: int = 0
+    defense_errors: int = 0
 
 
 @runtime_checkable
