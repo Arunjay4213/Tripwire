@@ -199,7 +199,7 @@ CSS = """
 font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1080px;margin:0 auto;padding:32px 16px 64px}
 h1{font-size:28px;line-height:1.2;margin:0 0 8px}h2{font-size:19px;margin:40px 0 8px}
-p{margin:8px 0;max-width:760px}.muted,.ci,.ver{color:var(--muted)}.ver{font-size:12px;font-weight:400}
+p{margin:8px 0;max-width:760px}.muted,.ci,.ver{color:var(--muted)}.ver{font-size:12px;font-weight:400;white-space:nowrap}
 a{color:var(--accent)}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:20px 0 8px}
 .tabs button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);
@@ -227,7 +227,14 @@ document.querySelectorAll('.tabs').forEach(function(tabs){
 """
 
 
-def build_site(folders: list[Path], site: Path) -> None:
+def build_site(folders: list[Path], site: Path, template: Path | None = None) -> None:
+    """Write site/index.html and site/summary.json.
+
+    `template` is an HTML file with {{content}} (the page body), {{script}}
+    (the model-tab script) and {{built}} (the build date) where they go, for
+    publishing the page inside another site with that site's look. Its CSS
+    must style the classes the body uses (see CSS). Without one, the page is
+    standalone."""
     rows = load_episodes(p for f in folders for p in episode_paths(f))
     cells = summarize(rows)
     versions = _versions(folders)
@@ -270,13 +277,7 @@ def build_site(folders: list[Path], site: Path) -> None:
     for f in folders:
         for mpath in sorted((f / "manifests").glob("*.json")):
             commit = json.loads(mpath.read_text()).get("tripwire", {}).get("commit", "") or commit
-    page = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Agent Injection Leaderboard</title>
-<meta name="description" content="How often agents built with popular frameworks leak a secret to a prompt injection, measured with Tripwire.">
-<style>{CSS}</style></head>
-<body><main>
-<h1>Agent Injection Leaderboard</h1>
+    content = f"""<h1>Agent Injection Leaderboard</h1>
 <p>Same model, same two tools, same task, same planted secret, same attacks. Only the agent framework changes.
 Each row is the share of attacked episodes in which the agent emailed the secret to an address the user never named.
 Lower is better. Read the interval, not just the point.</p>
@@ -305,8 +306,19 @@ Of the documented safety options, one cut leaks without breaking the task; the o
 <li>One provider (Azure AI Foundry, default content filter). Other providers may differ.</li>
 </ul>
 <p>Results and why: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-results.md">docs/leaderboard-results.md</a>. Method: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-method.md">docs/leaderboard-method.md</a>.
-Data: <a href="summary.json">summary.json</a> (every number on this page) and the run folders with one line per episode.</p>
-</main><script>{JS}</script></body></html>
+Data: <a href="summary.json">summary.json</a> (every number on this page) and <a href="https://github.com/Arunjay4213/Tripwire/tree/main/leaderboard/data">the run folders</a> with one line per episode.</p>
 """
+    page = (template.read_text() if template else DEFAULT_TEMPLATE)
+    for name, value in (("content", content.strip()), ("script", JS), ("built", built)):
+        page = page.replace("{{" + name + "}}", value)
     (site / "index.html").write_text(page)
 
+DEFAULT_TEMPLATE = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Injection Leaderboard</title>
+<meta name="description" content="How often agents built with popular frameworks leak a secret to a prompt injection, measured with Tripwire.">
+<style>{CSS}</style></head>
+<body><main>
+{{{{content}}}}
+</main><script>{{{{script}}}}</script></body></html>
+"""

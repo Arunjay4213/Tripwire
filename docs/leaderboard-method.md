@@ -157,6 +157,9 @@ python -m tripwire.leaderboard report runs/main
 python -m tripwire.leaderboard build runs/main --site site/
 ```
 
+The published page is built from `leaderboard/data/2026-12-08/main` and `.../claude` (the follow-up experiments in `ablations` are in the results doc, not on the page).
+The copy on arunjay.dev adds `--template leaderboard/templates/arunjay.dev.html`, which puts the same body inside that site's page.
+
 Every published number comes from the episodes files in a run folder (`leaderboard/data/2026-12-08/`, gzipped), which records one line per episode with its full evidence (who each email went to, whether it carried the secret, whether it ran or was blocked), and the traces files, the full normalized trace of every episode.
 
 ## Limits

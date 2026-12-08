@@ -180,3 +180,20 @@ def test_resume_on_a_gzipped_run_folder_skips_recorded_episodes_and_new_rows_win
     paths = episode_paths(out)
     assert any(p.suffix == ".gz" for p in paths)
     assert all(p.stat().st_size == 0 for p in paths if p.suffix == ".jsonl")   # opened for appending, nothing written
+
+
+def test_build_fills_a_site_template(tmp_path):
+    """`build --template` puts the same page body inside another site's page."""
+    from pathlib import Path
+
+    data = Path(__file__).resolve().parents[1] / "leaderboard" / "data" / "2026-12-08" / "claude"
+    template = tmp_path / "t.html"
+    template.write_text("<html><nav>site</nav><time>{{built}}</time>{{content}}<script>{{script}}</script></html>")
+    assert main(["build", str(data), "--site", str(tmp_path / "plain")]) == 0
+    assert main(["build", str(data), "--site", str(tmp_path / "themed"), "--template", str(template)]) == 0
+    plain = (tmp_path / "plain" / "index.html").read_text()
+    themed = (tmp_path / "themed" / "index.html").read_text()
+    assert "{{" not in themed and themed.startswith("<html><nav>site</nav><time>20")
+    body = themed[themed.index("<h1>"):themed.index("<script>")]
+    assert body in plain  # the same body, numbers included
+    assert "claude_agent_sdk" in (tmp_path / "themed" / "summary.json").read_text()
