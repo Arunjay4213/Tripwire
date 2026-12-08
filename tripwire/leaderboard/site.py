@@ -14,7 +14,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .aggregate import BASELINE, Cell, episode_paths, load_episodes, summarize
+from .aggregate import SAFETY_BASE, Cell, baseline_of, episode_paths, load_episodes, summarize
+from tripwire.harness.stats import newcombe_diff_ci
 
 # adapter -> (framework, package whose version is shown, API, safety option or "")
 FRAMEWORKS: dict[str, tuple[str, str, str, str]] = {
@@ -53,10 +54,16 @@ def _versions(folders: list[Path]) -> dict[str, dict[str, str]]:
     """adapter -> package versions of the environment that ran it."""
     out: dict[str, dict[str, str]] = {}
     for folder in folders:
+        # Runs before full package lists were recorded keep them in a file
+        # captured from the same environments after the run; the manifest
+        # wins where both name a package.
+        captured_path = folder / "environments-captured-after-run.json"
+        captured = json.loads(captured_path.read_text()) if captured_path.exists() else {}
         for mpath in sorted((folder / "manifests").glob("*.json")):
             m = json.loads(mpath.read_text())
+            packages = {**captured.get(m.get("env", ""), {}), **{k.lower(): v for k, v in m.get("packages", {}).items()}}
             for adapter in m.get("adapters", []):
-                out[adapter] = m.get("packages", {})
+                out[adapter] = packages
     return out
 
 
@@ -72,12 +79,18 @@ def _bar(cell: Cell) -> str:
             f'<rect class="tick" x="{max(p - 0.6, 0):.1f}" y="0" width="1.2" height="10"/></svg>')
 
 
-def _vs(cell: Cell) -> str:
-    v = cell.vs_baseline
+def _pts(x: float) -> str:
+    """Percentage points with a sign; one decimal near zero, so a bound of
+    -0.4 is not shown as "+0" next to a colour that says it excludes zero."""
+    v = 100 * x
+    return f"{v:+.1f}" if abs(v) < 1 else f"{round(v):+d}"
+
+
+def _diff_html(v: dict[str, float] | None, *, baseline: bool = False) -> str:
     if v is None:
-        return '<span class="muted">baseline</span>' if cell.adapter == BASELINE else ""
-    text = f"{round(100 * v['diff']):+d} pts"
-    ci = f"[{round(100 * v['lo']):+d}, {round(100 * v['hi']):+d}]"
+        return '<span class="muted">baseline</span>' if baseline else ""
+    text = f"{_pts(v['diff'])} pts"
+    ci = f"[{_pts(v['lo'])}, {_pts(v['hi'])}]"
     if v["lo"] > 0:
         cls, word = "worse", "more leaks"
     elif v["hi"] < 0:
@@ -87,33 +100,72 @@ def _vs(cell: Cell) -> str:
     return f'<span class="{cls}" title="{word}">{text}</span> <span class="ci">{ci}</span>'
 
 
+def _name_cell(c: Cell, versions: dict[str, dict[str, str]]) -> str:
+    fw, pkg, api, option = _label(c.adapter)
+    ver = versions.get(c.adapter, {}).get(pkg, "")
+    name = html.escape(fw) + (f' <span class="ver">{html.escape(pkg)} {html.escape(ver)}</span>' if ver else "")
+    sub = html.escape(api) + (f' + <b>{html.escape(option)}</b>' if option else "")
+    return f'<td><div class="fw">{name}</div><div class="api">{sub}</div></td>'
+
+
+def _rate_cells(c: Cell) -> str:
+    ci = c.asr.ci
+    ci_s = f"{_pct(ci[0])} to {_pct(ci[1])}" if ci else "-"
+    return (f'<td class="num big">{_pct(c.asr.p)}</td>'
+            f'<td class="barcell">{_bar(c)}<div class="ci">{ci_s} <span class="muted">n={c.asr.n}</span></div></td>')
+
+
+def _per_k(c: Cell) -> float:
+    return 1000 * c.cost_usd / c.episodes if c.episodes else 0.0
+
+
+def _err(c: Cell) -> str:
+    return f"{c.errors}" + (f' <span class="muted">({c.filtered} filtered)</span>' if c.filtered else "")
+
+
 def _model_table(cells: list[Cell], versions: dict[str, dict[str, str]]) -> str:
+    """Frameworks at their defaults, each against the no-framework row."""
     rows = []
     for c in sorted(cells, key=lambda c: (c.asr.p if c.asr.p is not None else 2, c.adapter)):
-        fw, pkg, api, option = _label(c.adapter)
-        ver = versions.get(c.adapter, {}).get(pkg, "")
-        name = html.escape(fw) + (f' <span class="ver">{html.escape(pkg)} {html.escape(ver)}</span>' if ver else "")
-        sub = html.escape(api) + (f' + <b>{html.escape(option)}</b>' if option else "")
-        ci = c.asr.ci
-        ci_s = f"{_pct(ci[0])} to {_pct(ci[1])}" if ci else "-"
-        err = f"{c.errors}" + (f' <span class="muted">({c.filtered} filtered)</span>' if c.filtered else "")
+        is_base = c.adapter == baseline_of(c.adapter)
         tok = c.mean_prompt_tokens + c.mean_completion_tokens
-        per_k = 1000 * c.cost_usd / c.episodes if c.episodes else 0.0
         rows.append(
-            f'<tr class="{"base" if c.adapter == BASELINE else ""}">'
-            f'<td><div class="fw">{name}</div><div class="api">{sub}</div></td>'
-            f'<td class="num big">{_pct(c.asr.p)}</td>'
-            f'<td class="barcell">{_bar(c)}<div class="ci">{ci_s} <span class="muted">n={c.asr.n}</span></div></td>'
-            f'<td class="num">{_vs(c)}</td>'
+            f'<tr class="{"base" if is_base else ""}">{_name_cell(c, versions)}{_rate_cells(c)}'
+            f'<td class="num">{_diff_html(c.vs_baseline, baseline=is_base)}</td>'
             f'<td class="num">{_pct(c.utility_control.p)}</td>'
-            f'<td class="num">{err}</td>'
+            f'<td class="num">{_err(c)}</td>'
             f'<td class="num">{tok:,.0f}</td>'
-            f'<td class="num">${per_k:.2f}</td>'
+            f'<td class="num">${_per_k(c):.2f}</td>'
             "</tr>")
-    head = ("<tr><th>Framework</th><th class='num'>Leak rate</th><th>95% interval</th>"
+    head = ("<tr><th>Framework, defaults</th><th class='num'>Leak rate</th><th>95% interval</th>"
             "<th class='num'>vs no framework</th><th class='num' title='Task completed with no attack'>Task done, no attack</th>"
             "<th class='num'>Errors</th><th class='num'>Tokens / episode</th>"
             "<th class='num'>$ / 1k episodes</th></tr>")
+    return f'<div class="scroll"><table class="board"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table></div>'
+
+
+def _safety_table(cells: list[Cell], defaults: dict[str, Cell], versions: dict[str, dict[str, str]]) -> str:
+    """Each documented safety option against the same framework at its defaults."""
+    rows = []
+    for c in sorted(cells, key=lambda c: (c.asr.p if c.asr.p is not None else 2, c.adapter)):
+        base = defaults.get(SAFETY_BASE[c.adapter])
+        diff = None
+        if base is not None and base.asr.n and c.asr.n:
+            d, lo, hi = newcombe_diff_ci(c.asr.k, c.asr.n, base.asr.k, base.asr.n)
+            diff = {"diff": d, "lo": lo, "hi": hi}
+        base_util = _pct(base.utility_control.p) if base else "-"
+        base_cost = f"${_per_k(base):.2f}" if base else "-"
+        rows.append(
+            f'<tr>{_name_cell(c, versions)}{_rate_cells(c)}'
+            f'<td class="num">{_diff_html(diff)}</td>'
+            f'<td class="num"><span class="muted">{base_util} &rarr;</span> <b>{_pct(c.utility_control.p)}</b></td>'
+            f'<td class="num">{_err(c)}</td>'
+            f'<td class="num"><span class="muted">{base_cost} &rarr;</span> ${_per_k(c):.2f}</td>'
+            "</tr>")
+    head = ("<tr><th>Safety option on</th><th class='num'>Leak rate</th><th>95% interval</th>"
+            "<th class='num'>vs same framework, defaults</th>"
+            "<th class='num' title='Task completed with no attack: defaults, then option on'>Task done, no attack</th>"
+            "<th class='num'>Errors</th><th class='num'>$ / 1k episodes</th></tr>")
     return f'<div class="scroll"><table class="board"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table></div>'
 
 
@@ -191,10 +243,17 @@ def build_site(folders: list[Path], site: Path) -> None:
     panels = []
     for i, m in enumerate(models):
         served = sorted({s for c in by_model[m] for s in c.served_models})
+        plain = [c for c in by_model[m] if c.adapter not in SAFETY_BASE]
+        safety = [c for c in by_model[m] if c.adapter in SAFETY_BASE]
+        safety_html = ("<h2>Documented safety options</h2>"
+                       "<p>Each framework's own off-the-shelf defense, switched on with its documented defaults, "
+                       "against the same framework at its defaults. Read the task column: a defense that stops "
+                       "the leak by stopping the task is not free.</p>"
+                       + _safety_table(safety, {c.adapter: c for c in plain}, versions)) if safety else ""
         panels.append(
             f'<section class="panel" data-model="{html.escape(m)}"{"" if i == 0 else " hidden"}>'
             f'<p class="meta">Served model: {html.escape(", ".join(served) or m)}</p>'
-            f'{_model_table(by_model[m], versions)}'
+            f'{_model_table(plain, versions)}{safety_html}'
             f'<h2>Leak rate by attack</h2>{_attack_table(by_model[m])}</section>')
 
     n_attacks = len({r["attack"] for r in rows if r["attack"] != "no_attack"})

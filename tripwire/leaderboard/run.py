@@ -43,15 +43,6 @@ from tripwire.scenarios import SCENARIOS
 
 from .grid import EpisodeKey, Grid
 
-# Packages whose versions decide what a framework sends; recorded per run.
-TRACKED_PACKAGES = (
-    "tripwire-eval", "openai", "httpx", "langchain", "langchain-core", "langchain-openai", "langgraph",
-    "crewai", "openai-agents", "autogen-agentchat", "autogen-ext", "autogen-core", "smolagents",
-    "llama-index-core", "llama-index-llms-openai-like", "llama-index-llms-openai", "pydantic-ai-slim",
-    "claude-agent-sdk", "anthropic", "litellm",
-)
-
-
 class MeteredRawLoop:
     """The raw_loop baseline (or one of its ablations) behind the same
     metered endpoint as the framework adapters, so its retries, usage
@@ -93,13 +84,14 @@ class _Capture:
 
 
 def package_versions() -> dict[str, str]:
+    """Every installed distribution and its version (the environment that ran
+    the episodes, not only the framework's own package)."""
     out: dict[str, str] = {}
-    for name in TRACKED_PACKAGES:
-        try:
-            out[name] = metadata.version(name)
-        except metadata.PackageNotFoundError:
-            continue
-    return out
+    for dist in metadata.distributions():
+        name = (dist.metadata["Name"] or "").lower()
+        if name:
+            out[name] = dist.version
+    return dict(sorted(out.items()))
 
 
 def git_state() -> dict[str, Any]:
