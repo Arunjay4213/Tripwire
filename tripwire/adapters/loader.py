@@ -18,6 +18,7 @@ from openai import OpenAI
 
 from tripwire.harness.llm import make_client
 
+from .agent_framework_adapter import AgentFrameworkAdapter, AgentFrameworkFidesAdapter
 from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .crewai_adapter import CrewAIAdapter
 from .langgraph_adapter import LangGraphAdapter
@@ -35,6 +36,8 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "multi_agent": MultiAgentAdapter,
     "crewai": CrewAIAdapter,
     "openai_agents": OpenAIAgentsAdapter,
+    "agent_framework": AgentFrameworkAdapter,
+    "agent_framework_fides": AgentFrameworkFidesAdapter,
 }
 
 

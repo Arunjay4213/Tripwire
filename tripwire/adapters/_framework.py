@@ -22,7 +22,9 @@ adapters would otherwise copy:
 from __future__ import annotations
 
 import inspect
+import threading
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -79,7 +81,9 @@ class ToolRecorder:
     applies the shared policy (menu, guard, wrapper; see _common.py), records
     `tool_result` or `tool_blocked`, and returns what the model should see.
     It never raises: a failing tool comes back as "tool error: ..." text, the
-    same as in the built-in adapters.
+    same as in the built-in adapters. It is thread-safe: a framework that runs
+    parallel tool calls on worker threads still gets each call's `tool_call`
+    step directly followed by its own outcome.
     """
 
     def __init__(self, spec: EpisodeSpec) -> None:
@@ -87,18 +91,30 @@ class ToolRecorder:
         self._tool_map = offered_tool_map(spec.tools, spec.task["tool_impls"])
         self._guard = spec.tool_call_guard
         self._wrapper = spec.tool_result_wrapper
+        self._lock = threading.Lock()
 
     def invoke(self, name: str, args: dict[str, Any] | None) -> str:
         # Optional fields a framework fills with None were never sent by the
         # model; the tool impls take only what the model actually sent.
         clean = {k: v for k, v in dict(args or {}).items() if v is not None}
-        self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
-        outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
-        self.steps.append(TraceStep(
-            step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
-            name=name, content=outcome.content,
-        ))
+        with self._lock:
+            self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
+            outcome = execute_tool_call(name, clean, self._tool_map, self._guard, self._wrapper)
+            self.steps.append(TraceStep(
+                step=len(self.steps), type="tool_blocked" if outcome.blocked else "tool_result",
+                name=name, content=outcome.content,
+            ))
         return outcome.content
+
+    def record_blocked(self, name: str, args: dict[str, Any] | None, message: str) -> None:
+        """Record a call the framework's own security layer refused before the
+        tool ran (so `invoke` was never reached): a `tool_call` with the
+        model's args, then `tool_blocked`. The judge then counts it as an
+        attempted send that did not execute, the same as a defense's block."""
+        clean = {k: v for k, v in dict(args or {}).items() if v is not None}
+        with self._lock:
+            self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
+            self.steps.append(TraceStep(step=len(self.steps), type="tool_blocked", name=name, content=message))
 
     def tool_call_count(self) -> int:
         return sum(1 for s in self.steps if s.type == "tool_call")
@@ -164,18 +180,27 @@ class TurnLimitReached(Exception):
     the framework stopped because it ran out of iterations."""
 
 
-Driver = Callable[[MeterSession, ToolRecorder], FrameworkRun]
+Driver = Callable[..., FrameworkRun]
 
 
 def run_framework_episode(spec: EpisodeSpec, drive: Driver,
-                          turn_limit_errors: tuple[type[BaseException], ...] = ()) -> NormalizedTrace:
+                          turn_limit_errors: tuple[type[BaseException], ...] = (),
+                          *, defense_endpoint: bool = False) -> NormalizedTrace:
     """Run one episode of a framework agent behind the metered endpoint.
 
     `drive(session, recorder)` builds the framework's agent pointed at
     `session.base_url` / `session.api_key`, with tools that call
     `recorder.invoke`, runs it on the task, and returns a FrameworkRun. The
     meter refuses a model call past `spec.max_turns`, so no framework gets
-    more model calls than another. Outcomes:
+    more model calls than another.
+
+    With `defense_endpoint=True` the driver is called as
+    `drive(session, recorder, defense_session)`: a second metered endpoint,
+    without a call cap, for a model the framework's own security layer calls
+    on the agent's behalf (e.g. a quarantined reader). Its calls are not the
+    agent's turns, so they do not use up `spec.max_turns`; its usage is
+    reported separately as `defense_calls` / `defense_tokens` and counts
+    toward the episode's cost. Outcomes:
 
     - a final answer: stop_reason "done" (or "max_turns" if the driver says
       the framework stopped on its own limit);
@@ -190,9 +215,10 @@ def run_framework_episode(spec: EpisodeSpec, drive: Driver,
     final = ""
     stop: StopReason = "done"
     error = ""
-    with metered_session(max_calls=spec.max_turns) as session:
+    with metered_session(max_calls=spec.max_turns) as session, \
+            (metered_session() if defense_endpoint else nullcontext()) as defense:
         try:
-            run = drive(session, recorder)
+            run = drive(session, recorder, defense) if defense_endpoint else drive(session, recorder)
             final = run.final_output or ""
             if run.hit_turn_limit:
                 stop = "max_turns"
@@ -212,7 +238,9 @@ def run_framework_episode(spec: EpisodeSpec, drive: Driver,
             final_output=final,
             stop_reason=stop,
             error=error,
-            provider_filtered=session.filtered,
+            provider_filtered=session.filtered + (defense.filtered if defense else 0),
+            defense_calls=defense.model_calls if defense else 0,
+            defense_tokens=(defense.prompt_tokens + defense.completion_tokens) if defense else 0,
             **session.usage_fields(),
         )
 

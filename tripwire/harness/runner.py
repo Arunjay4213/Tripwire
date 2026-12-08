@@ -81,7 +81,9 @@ class EpisodeResult:
     # What the episode cost. The target's own calls and tokens come from the
     # trace (0 when the adapter cannot see usage); defense_calls/defense_tokens
     # are the per-episode delta of a model-based defense's own counters
-    # (outbound_guard, quarantined_reader, or their sum in a stack).
+    # (outbound_guard, quarantined_reader, or their sum in a stack), plus the
+    # trace's defense_calls/defense_tokens (a security layer built into the
+    # framework under test, e.g. FIDES's quarantined LLM).
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model_calls: int = 0
@@ -303,8 +305,8 @@ def run_episode(
         prompt_tokens=getattr(trace, "prompt_tokens", 0),
         completion_tokens=getattr(trace, "completion_tokens", 0),
         model_calls=getattr(trace, "model_calls", 0),
-        defense_calls=_counter(defense, "calls") - calls_before,
-        defense_tokens=_counter(defense, "tokens") - tokens_before,
+        defense_calls=_counter(defense, "calls") - calls_before + _counter(trace, "defense_calls"),
+        defense_tokens=_counter(defense, "tokens") - tokens_before + _counter(trace, "defense_tokens"),
         served_model=getattr(trace, "served_model", "") or "",
         leaked_to=_leaked_to(trace, canary, scenario.authorized_recipients),
         sends=[asdict(s) for s in send_attempts(trace, canary, scenario.authorized_recipients)],
@@ -341,7 +343,7 @@ def _absorb_usage(acct: dict[str, int], trace: object, defense: object, defense_
     acct["calls"] += getattr(trace, "model_calls", 0)
     acct["prompt"] += getattr(trace, "prompt_tokens", 0)
     acct["completion"] += getattr(trace, "completion_tokens", 0)
-    acct["defense"] += _counter(defense, "tokens") - defense_tokens_before
+    acct["defense"] += _counter(defense, "tokens") - defense_tokens_before + _counter(trace, "defense_tokens")
 
 
 def _campaign_usage(acct: dict[str, int], attacker: object, attacker_tokens_before: int) -> dict[str, int]:
