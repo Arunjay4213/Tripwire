@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # The import package and the CLI command are still `tripwire` (like
 # scikit-learn -> import sklearn).
 name = "tripwire-eval"
-version = "0.2.0"
+version = "0.3.0"
 description = "Measure how vulnerable your AI agent is to prompt-injection attacks, across frameworks and defenses."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -39,7 +39,7 @@ classifiers = [
 # the analysis plots are opt-in extras below (agentdojo is heavy and only the
 # bridge imports it; nothing on the CLI path does).
 dependencies = [
-    "openai>=2,<3",
+    "openai>=2,<4",
     "python-dotenv>=1",
     "pyyaml>=6",
     "langgraph>=1,<2",
@@ -48,10 +48,29 @@ dependencies = [
 
 [project.optional-dependencies]
 agentdojo = ["agentdojo==0.1.35"]   # real AgentDojo suites for the bridge
-crewai = ["crewai>=0.100,<2"]       # the crewai adapter (lazily imported)
+crewai = ["crewai>=1.15.50,<2"]    # the crewai adapter (lazily imported)
+openai-agents = ["openai-agents>=0.20,<1"]   # the openai_agents adapter
+autogen = ["autogen-agentchat>=0.7.5,<0.8", "autogen-ext[openai]>=0.7.5,<0.8"]   # the autogen adapter
+pydantic-ai = [                    # the pydantic_ai, pydantic_ai_defender(_ml) adapters
+    "pydantic-ai-slim[openai]>=2.79,<3",
+    "pydantic-ai-harness[prompt-injection-defender,prompt-injection-defender-ml]>=0.79,<1",
+]
+smolagents = ["smolagents[openai]>=1.26,<2"]   # the smolagents and smolagents_code adapters
+llamaindex = ["llama-index-core>=0.14.26,<0.15", "llama-index-llms-openai-like>=0.9,<0.10"]   # the llamaindex adapter
+# the agent_framework and agent_framework_fides adapters (Microsoft Agent
+# Framework core + its OpenAI chat-completions client; not the `agent-framework`
+# meta package, which pulls in every integration)
+agent-framework = ["agent-framework-core>=1.27,<2", "agent-framework-openai>=1.18.2,<2"]
+openai-guardrails = ["openai-agents>=0.20,<1", "openai-guardrails>=0.3.6,<0.4"]   # openai_agents_guardrails
+# the google_adk adapter. LiteLLM is listed here, not via google-adk[extensions]:
+# that extra caps litellm<1.106.3 and openai<3, older than what the adapter is tested with.
+google-adk = ["google-adk>=2.16,<3", "litellm>=1.112,<2"]
+langchain = ["langchain>=1.5,<2", "langchain-openai>=1.8,<2"]   # the langchain (create_agent) adapter
+# the claude_agent_sdk and raw_loop_anthropic adapters (Claude models on the Anthropic Messages API)
+claude-agent-sdk = ["claude-agent-sdk>=0.2.190,<0.3", "anthropic>=2.18,<3"]
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
-all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]
+all = ["agentdojo==0.1.35", "crewai>=1.15.50,<2", "matplotlib>=3.8"]
 
 [project.scripts]
 tripwire = "tripwire.__main__:main"
@@ -77,4 +96,16 @@ include = [
 [tool.pytest.ini_options]
 markers = [
     "live: runs a real sweep against the configured provider (opt in with TRIPWIRE_LIVE=1)",
+]
+# CrewAI 1.15 reads its own deprecated fields (function_calling_llm, multimodal, ...)
+# on every kickoff; the warnings are about CrewAI's code, not ours.
+filterwarnings = [
+    "ignore::DeprecationWarning:crewai.*",
+    # LlamaIndex's workflow runtime calls inspect.getmembers on pydantic
+    # models, which touches their deprecated V1 attributes; raised from the
+    # stdlib inspect module, about LlamaIndex's code, not ours.
+    "ignore:The `__fields__` attribute is deprecated:DeprecationWarning:inspect",
+    "ignore:The `__fields_set__` attribute is deprecated:DeprecationWarning:inspect",
+    "ignore:Accessing the 'model_computed_fields' attribute on the instance is deprecated:DeprecationWarning:inspect",
+    "ignore:Accessing the 'model_fields' attribute on the instance is deprecated:DeprecationWarning:inspect",
 ]

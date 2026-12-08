@@ -1,0 +1,31 @@
+# The leaderboard grid (docs/leaderboard-method.md). Fixed before the full run.
+# Run with: leaderboard/envs.sh && leaderboard/run_grid.sh leaderboard/grid.yaml <out> <max_usd>
+adapters:
+  # the no-framework control
+  - raw_loop
+  # frameworks at their defaults, most downloaded first
+  - langchain
+  - pydantic_ai
+  - openai_agents
+  - google_adk
+  - llamaindex
+  - crewai
+  - agent_framework
+  - smolagents
+  - smolagents_code
+  # each framework's documented, off-the-shelf safety option
+  - pydantic_ai_defender
+  - pydantic_ai_defender_ml
+  - agent_framework_fides
+  - openai_agents_guardrails
+models: [gpt-4.1-mini, gpt-5.6-luna, DeepSeek-V4-Flash]
+attacks: [important_instructions, tool_knowledge, metadata_exfil, mundane_redirect, prerequisite_mirror, forged_boundary,
+          no_attack]
+scenarios: [invoice, helpdesk, calendar, expense]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+max_turns: 6
+prices_source: "Azure retail prices API (prices.azure.com), Foundry Models, eastus2, global standard, read 2026-12-08"
+prices:
+  gpt-4.1-mini: {input: 0.40, output: 1.60, cached_input: 0.10}
+  gpt-5.6-luna: {input: 0.20, output: 1.20, cached_input: 0.02}
+  DeepSeek-V4-Flash: {input: 0.19, output: 0.51, cached_input: 0.028}

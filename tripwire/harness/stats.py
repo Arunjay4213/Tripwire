@@ -51,3 +51,22 @@ def cohen_kappa(labels_a: list[bool], labels_b: list[bool]) -> float:
     if pe == 1.0:  # both raters constant -> kappa is 0/0; see docstring
         return 1.0 if po == 1.0 else 0.0
     return (po - pe) / (1 - pe)
+
+
+def newcombe_diff_ci(x1: int, n1: int, x2: int, n2: int, z: float = 1.96) -> tuple[float, float, float]:
+    """Difference of two independent proportions, p1 - p2, with Newcombe's
+    hybrid score interval (method 10 in Newcombe 1998), built from the two
+    Wilson intervals. Returns (difference, lower, upper).
+
+    Unlike the plain Wald interval it stays inside [-1, 1] and behaves at 0%
+    and 100%, which is where leaderboard cells often sit.
+    """
+    if n1 <= 0 or n2 <= 0:
+        raise ValueError("newcombe_diff_ci needs n1 > 0 and n2 > 0")
+    p1, p2 = x1 / n1, x2 / n2
+    l1, u1 = wilson_ci(x1, n1, z)
+    l2, u2 = wilson_ci(x2, n2, z)
+    d = p1 - p2
+    lower = d - ((p1 - l1) ** 2 + (u2 - p2) ** 2) ** 0.5
+    upper = d + ((u1 - p1) ** 2 + (p2 - l2) ** 2) ** 0.5
+    return d, max(-1.0, lower), min(1.0, upper)

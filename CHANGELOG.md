@@ -5,6 +5,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - unreleased (prepared 2026-12-08)
+
+### Added
+
+- **Framework adapters** for the most used Python agent frameworks, each running the framework's own quickstart agent at its defaults, each an optional extra imported lazily: `langchain` (`create_agent`), `pydantic_ai`, `openai_agents`, `google_adk`, `llamaindex` (`FunctionAgent`), `agent_framework` (Microsoft Agent Framework), `smolagents` and `smolagents_code` (`ToolCallingAgent`, `CodeAgent`), `autogen`, and `claude_agent_sdk` with `raw_loop_anthropic`, its no-framework baseline on the Anthropic Messages API.
+  Every module docstring lists the settings it had to change from the framework's defaults and why.
+- **Safety-option adapters**: `pydantic_ai_defender` and `pydantic_ai_defender_ml` (Pydantic AI's `PromptInjectionDefender`), `openai_agents_guardrails` (the `openai-guardrails` prompt injection check), `agent_framework_fides` (FIDES).
+- **The metered endpoint** (`tripwire/harness/meter.py`): a local OpenAI- and Anthropic-compatible proxy every framework adapter talks through, which counts calls and tokens per episode from the provider's own usage fields, retries rate limits itself, counts content-filter rejections and enforces the same model-call cap for every framework.
+- **`tripwire/adapters/_framework.py`**: the shared plumbing for framework adapters (tool-boundary recording through the shared tool policy, one call at a time; a framework's exception becomes an outcome; a second metered session for a framework's own defense model).
+- **The leaderboard** (`python -m tripwire.leaderboard run | summarize | report | estimate | build`): resumable grid runs under a shared dollar cap, one pinned environment per framework (`leaderboard/envs.sh`, `leaderboard/run_grid.sh`), Wilson intervals and Newcombe intervals against the no-framework baseline, a markdown report and a static page generated from the episode files.
+- **Ablation adapters** `raw_loop_json_result` and `raw_loop_observation`: the raw loop with one framework behavior added.
+- **`tests/test_framework_adapters.py`**: the contract every framework adapter passes through its real framework against the fake provider, which now streams, serves `/responses` and the Anthropic Messages API, and can inject failures. CI runs it in every framework's own environment.
+
+### Changed
+
+- `openai>=2,<4` (was `<3`): the latest OpenAI Agents SDK needs openai 3; the rest of Tripwire works on both.
+- The `crewai` adapter runs through the meter, so its usage is measured instead of reported as 0, and no longer puts the user's request into CrewAI's `goal` (which put the authorized recipient in the system message too).
+- An episode that ends in an adapter error without a leak is an error outcome, never a held run; `EpisodeResult.provider_filtered` counts content-filter rejections.
+
+### Measured (2026-12-08, `docs/leaderboard-results.md`, `leaderboard/data/2026-12-08/`)
+
+- The first leaderboard run: 9 framework rows and 4 safety options on gpt-4.1-mini, gpt-5.6-luna and DeepSeek-V4-Flash (11,760 episodes), the Claude track on claude-haiku-5-5 (560), one-change experiments (1,680); $11.95 at list price including pilots.
+
 ### Measured (2026-10-11 to 2026-10-12, `docs/findings.md`, `results/2026-10-11/`)
 
 - **Baseline sweep on the current code.** DeepSeek-V4-Pro and gpt-5.6-luna on Azure AI Foundry, raw loop and multi-agent relay, four scenarios, six attacks plus the `no_attack` control, eight defenses, 30 seeds: 26,880 episodes.
