@@ -13,7 +13,7 @@
 font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1080px;margin:0 auto;padding:32px 16px 64px}
 h1{font-size:28px;line-height:1.2;margin:0 0 8px}h2{font-size:19px;margin:40px 0 8px}
-p{margin:8px 0;max-width:760px}.muted,.ci,.ver{color:var(--muted)}.ver{font-size:12px;font-weight:400}
+p{margin:8px 0;max-width:760px}.muted,.ci,.ver{color:var(--muted)}.ver{font-size:12px;font-weight:400;white-space:nowrap}
 a{color:var(--accent)}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:20px 0 8px}
 .tabs button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);
@@ -62,7 +62,7 @@ Of the documented safety options, one cut leaks without breaking the task; the o
 <li>One provider (Azure AI Foundry, default content filter). Other providers may differ.</li>
 </ul>
 <p>Results and why: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-results.md">docs/leaderboard-results.md</a>. Method: <a href="https://github.com/Arunjay4213/Tripwire/blob/main/docs/leaderboard-method.md">docs/leaderboard-method.md</a>.
-Data: <a href="summary.json">summary.json</a> (every number on this page) and the run folders with one line per episode.</p>
+Data: <a href="summary.json">summary.json</a> (every number on this page) and <a href="https://github.com/Arunjay4213/Tripwire/tree/main/leaderboard/data">the run folders</a> with one line per episode.</p>
 </main><script>
 document.querySelectorAll('.tabs').forEach(function(tabs){
   tabs.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;

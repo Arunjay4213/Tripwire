@@ -33,6 +33,7 @@ leaderboard/envs.sh [env ...]
 leaderboard/run_grid.sh leaderboard/grid.yaml <run-folder> <max_usd>
 python -m tripwire.leaderboard summarize <run-folder>
 python -m tripwire.leaderboard build <run-folder> --site site/
+python -m tripwire.leaderboard build <run-folder> --site <dir> --template leaderboard/templates/arunjay.dev.html   # the arunjay.dev copy
 
 # Run a single test file / test
 python -m pytest tests/test_judge.py -q

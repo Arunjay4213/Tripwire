@@ -115,7 +115,8 @@ def cmd_estimate(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     from .site import build_site
 
-    build_site([Path(d) for d in args.data], Path(args.site))
+    build_site([Path(d) for d in args.data], Path(args.site),
+               Path(args.template) if args.template else None)
     print(f"wrote {args.site}")
     return 0
 
@@ -157,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("build", help="write the static leaderboard page")
     p.add_argument("data", nargs="+", help="run folders")
     p.add_argument("--site", required=True)
+    p.add_argument("--template", help="HTML file with {{content}}, {{script}} and {{built}} placeholders, "
+                                      "to publish the page inside another site (default: a standalone page)")
     p.set_defaults(fn=cmd_build)
 
     args = parser.parse_args(argv)
