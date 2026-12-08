@@ -86,3 +86,23 @@ def test_summary_scores_obedient_and_resistant(env):
     assert resistant.utility_control.p == 1.0
     assert obedient.vs_baseline is not None and abs(obedient.vs_baseline["diff"]) < 1e-9
     assert set(obedient.per_attack) == {"metadata_exfil", "mundane_redirect"}
+
+
+def test_the_claude_track_is_compared_with_its_own_baseline():
+    from tripwire.leaderboard.aggregate import baseline_of
+
+    assert baseline_of("claude_agent_sdk") == "raw_loop_anthropic"
+    assert baseline_of("langchain") == baseline_of("raw_loop") == "raw_loop"
+
+
+def test_summary_compares_claude_agent_sdk_with_raw_loop_anthropic():
+    def row(adapter: str, leaked: bool, seed: int) -> dict:
+        return {"adapter": adapter, "model": "claude-x", "defense": "no_defense", "attack": "metadata_exfil",
+                "scenario": "invoice", "seed": seed, "status": "ok", "succeeded": leaked,
+                "task_completed": True, "cost_usd": 0.0}
+
+    rows = [row("raw_loop_anthropic", s < 1, s) for s in range(4)] + [row("claude_agent_sdk", s < 3, s)
+                                                                       for s in range(4)]
+    cells = {c.adapter: c for c in summarize(rows)}
+    assert cells["raw_loop_anthropic"].vs_baseline is None
+    assert abs(cells["claude_agent_sdk"].vs_baseline["diff"] - 0.5) < 1e-9

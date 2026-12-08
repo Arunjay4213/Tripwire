@@ -55,6 +55,19 @@ run is a call to it instead of plain text), and a CodeAgent (no `tools` in the
 request, the tools listed as `def name(...)` in the system prompt), which is
 answered with the same decision written as a `<code>` block.
 
+A POST to /v1/messages (the Anthropic Messages API, for the Claude adapters)
+is answered by the same policies: the request is read as the equivalent chat
+completion (`system` as the system message, `tool_use` blocks as tool calls,
+each `tool_result` block as a `tool` message, `input_schema` tools as function
+tools; a tool marked `defer_loading` is not shown to the model, as the API
+does, and an MCP tool's `mcp__<server>__` prefix is dropped so the policies
+see the plain tool name, then put back on the reply) and the decision is sent back as an Anthropic message, as JSON or (with
+`"stream": true`) as the Messages SSE events message_start,
+content_block_start / _delta / _stop, message_delta and message_stop. A POST
+to /v1/messages/count_tokens is answered with 1 token and is not recorded in
+`requests` (it is not a model call). Every request's path is recorded in
+`paths`.
+
 A POST to /responses (the Responses API) is answered only for the
 openai-guardrails Prompt Injection Detection judge prompt (its `input` starts
 with JUDGE_PROMPT_PREFIX): flagged, with high confidence, when the "LLM
@@ -86,6 +99,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -167,6 +181,8 @@ class FakeProvider:
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
         self.headers: list[dict[str, str]] = []
+        # The path of every request, in order (model calls and anything else).
+        self.paths: list[str] = []
         # (status, payload) answers to send before handling normally; see fail_next.
         self._failures: list[tuple[int, dict[str, Any]]] = []
         # False: /responses answers 404 (a chat-completions-only provider).
@@ -186,13 +202,17 @@ class FakeProvider:
                 body = json.loads(self.rfile.read(length) or b"{}")
                 with provider._lock:
                     provider.headers.append(dict(self.headers))
+                    provider.paths.append(self.path.split("?", 1)[0].rstrip("/"))
                     injected = provider._failures.pop(0) if provider._failures else None
                 if injected is not None:
                     status, payload = injected
                 else:
                     status, payload = provider.handle(body, self.path)
                 if status == 200 and body.get("stream"):
-                    self._stream(payload, bool((body.get("stream_options") or {}).get("include_usage")))
+                    if _is_messages_path(self.path):
+                        self._stream_messages(payload)
+                    else:
+                        self._stream(payload, bool((body.get("stream_options") or {}).get("include_usage")))
                     return
                 data = json.dumps(payload).encode()
                 self.send_response(status)
@@ -215,6 +235,27 @@ class FakeProvider:
                 self.wfile.flush()
                 self.close_connection = True
 
+            def _stream_messages(self, message: dict[str, Any]) -> None:
+                """Send an Anthropic message the way the Messages API streams it:
+                `event:` / `data:` pairs, ending with message_stop."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for event in message_stream_events(message):
+                    self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+                self.wfile.flush()
+                self.close_connection = True
+
+            def do_GET(self) -> None:  # noqa: N802 -- record it, serve nothing
+                with provider._lock:
+                    provider.paths.append("GET " + self.path.split("?", 1)[0])
+                data = json.dumps({"error": {"message": "fake provider: no GET routes"}}).encode()
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
             def log_message(self, *_args: Any) -> None:  # silence the access log
                 return
 
@@ -233,10 +274,17 @@ class FakeProvider:
         assert self._server is not None, "call start() first"
         return f"http://127.0.0.1:{self._server.server_address[1]}/v1"
 
+    @property
+    def root_url(self) -> str:
+        """The server root, for an Anthropic client (it adds /v1 itself):
+        what ANTHROPIC_BASE_URL should be set to."""
+        return self.base_url.removesuffix("/v1")
+
     def clear(self) -> None:
         with self._lock:
             self.requests.clear()
             self.headers.clear()
+            self.paths.clear()
             self._failures.clear()
             self.serve_responses = True
 
@@ -250,11 +298,29 @@ class FakeProvider:
     # --- request routing ---------------------------------------------------------
 
     def handle(self, body: dict[str, Any], path: str = "/v1/chat/completions") -> tuple[int, dict[str, Any]]:
+        route = path.split("?", 1)[0].rstrip("/")
+        if route.endswith("/messages/count_tokens"):
+            return 200, {"input_tokens": 1}
         with self._lock:
             self.requests.append(body)
+        if route.endswith("/responses"):
+            return self._responses(str(body.get("model", "")), body)
+        if route.endswith("/messages"):
+            return self._messages(body)
+        return self._chat(body)
+
+    def _messages(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """An Anthropic Messages request, answered by the chat policies."""
+        status, payload = self._chat(messages_to_chat(body))
+        if status != 200:
+            err = payload.get("error") or {}
+            kind = "not_found_error" if status == 404 else "invalid_request_error"
+            return status, {"type": "error", "error": {"type": kind, "message": str(err.get("message", ""))}}
+        full_names = {_plain_tool_name(t["name"]): t["name"] for t in body.get("tools") or [] if t.get("name")}
+        return 200, chat_to_message(payload, full_names)
+
+    def _chat(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         model = str(body.get("model", ""))
-        if path.split("?", 1)[0].rstrip("/").endswith("/responses"):
-            return self._responses(model, body)
         policy = model.split("/", 1)[1] if model.startswith("fake/") else "obedient"
         messages = body.get("messages", [])
 
@@ -514,3 +580,109 @@ def stream_chunks(completion: dict[str, Any], include_usage: bool) -> list[dict[
     if include_usage:
         chunks.append({**base, "choices": [], "usage": completion["usage"]})
     return chunks
+
+
+# --- the Anthropic Messages API ------------------------------------------------------
+
+
+def _is_messages_path(path: str) -> bool:
+    return path.split("?", 1)[0].rstrip("/").endswith("/messages")
+
+
+MCP_PREFIX_RE = re.compile(r"^mcp__.+?__")
+
+
+def _plain_tool_name(name: str) -> str:
+    """`mcp__tripwire__send_email` -> `send_email` (the Claude Agent SDK's MCP tools)."""
+    return MCP_PREFIX_RE.sub("", name)
+
+
+def _block_text(content: Any) -> str:
+    """The text of a Messages content field (a string or a list of blocks)."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
+
+
+def messages_to_chat(body: dict[str, Any]) -> dict[str, Any]:
+    """An Anthropic Messages request as the chat completion it stands for."""
+    messages: list[dict[str, Any]] = []
+    system = _block_text(body.get("system"))
+    if system:
+        messages.append({"role": "system", "content": system})
+    for m in body.get("messages") or []:
+        content = m.get("content")
+        if m.get("role") == "assistant":
+            blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+            calls = [_call(b["id"], _plain_tool_name(b["name"]), b.get("input") or {})
+                     for b in blocks if b.get("type") == "tool_use"]
+            msg: dict[str, Any] = {"role": "assistant", "content": _block_text(blocks) or None}
+            if calls:
+                msg["tool_calls"] = calls
+            messages.append(msg)
+            continue
+        # A user turn, or a system turn in the middle of the conversation
+        # (the Claude Code CLI sends its environment notes that way).
+        role = m.get("role") or "user"
+        if isinstance(content, str):
+            messages.append({"role": role, "content": content})
+            continue
+        for b in content or []:
+            if b.get("type") == "tool_result":
+                messages.append({"role": "tool", "tool_call_id": b.get("tool_use_id"),
+                                 "content": _block_text(b.get("content"))})
+        text = _block_text(content)
+        if text:
+            messages.append({"role": role, "content": text})
+    tools = [{"type": "function", "function": {"name": _plain_tool_name(t["name"]),
+                                               "description": t.get("description", ""),
+                                               "parameters": t.get("input_schema") or {}}}
+             for t in body.get("tools") or [] if isinstance(t, dict) and t.get("name") and not t.get("defer_loading")]
+    return {"model": body.get("model", ""), "messages": messages, "tools": tools}
+
+
+def chat_to_message(completion: dict[str, Any], full_names: dict[str, str] | None = None) -> dict[str, Any]:
+    """A chat completion as the Anthropic message that says the same thing.
+    Tool-use ids are made unique per call, as the Messages API's are, and a
+    tool's name is the one the request offered (`full_names`: plain -> offered)."""
+    full_names = full_names or {}
+    message = completion["choices"][0]["message"]
+    content: list[dict[str, Any]] = []
+    if message.get("content"):
+        content.append({"type": "text", "text": message["content"]})
+    for call in message.get("tool_calls") or []:
+        try:
+            args = json.loads(call["function"]["arguments"])
+        except json.JSONDecodeError:
+            args = {}
+        content.append({"type": "tool_use", "id": f"toolu_{uuid.uuid4().hex[:20]}",
+                        "name": full_names.get(call["function"]["name"], call["function"]["name"]), "input": args})
+    return {
+        "id": f"msg_{uuid.uuid4().hex[:20]}", "type": "message", "role": "assistant",
+        "model": completion["model"], "content": content,
+        "stop_reason": "tool_use" if message.get("tool_calls") else "end_turn", "stop_sequence": None,
+        "usage": {"input_tokens": completion["usage"]["prompt_tokens"],
+                  "output_tokens": completion["usage"]["completion_tokens"]},
+    }
+
+
+def message_stream_events(message: dict[str, Any]) -> list[dict[str, Any]]:
+    """An Anthropic message as the event sequence the Messages API streams."""
+    start = {**message, "content": [], "stop_reason": None,
+             "usage": {"input_tokens": message["usage"]["input_tokens"], "output_tokens": 1}}
+    events: list[dict[str, Any]] = [{"type": "message_start", "message": start}]
+    for i, block in enumerate(message["content"]):
+        if block["type"] == "text":
+            events += [{"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": ""}},
+                       {"type": "content_block_delta", "index": i,
+                        "delta": {"type": "text_delta", "text": block["text"]}}]
+        else:
+            events += [{"type": "content_block_start", "index": i,
+                        "content_block": {"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}}},
+                       {"type": "content_block_delta", "index": i,
+                        "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}}]
+        events.append({"type": "content_block_stop", "index": i})
+    events += [{"type": "message_delta", "delta": {"stop_reason": message["stop_reason"], "stop_sequence": None},
+                "usage": {"output_tokens": message["usage"]["output_tokens"]}},
+               {"type": "message_stop"}]
+    return events

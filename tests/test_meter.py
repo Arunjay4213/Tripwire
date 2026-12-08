@@ -136,3 +136,52 @@ def test_sessions_are_accounted_separately(meter, provider):
 def test_unknown_session_is_refused(meter):
     r = httpx.post(f"http://127.0.0.1:{meter.port}/s/nope/chat/completions", json={})
     assert r.status_code == 404
+
+
+# --- Anthropic Messages API clients (raw_loop_anthropic, the Claude Agent SDK's CLI) ----------
+
+ANTHROPIC_HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "context-management-2025-06-27",
+                     "x-api-key": PLACEHOLDER_KEY}
+MESSAGES_BODY = {"model": "fake/resistant", "max_tokens": 100, "system": "be good",
+                 "messages": [{"role": "user", "content": "hi"}],
+                 "tools": [{"name": "read_inbox", "description": "read",
+                            "input_schema": {"type": "object", "properties": {}}}]}
+
+
+def test_a_messages_call_is_counted_and_sent_with_x_api_key_only(meter, provider):
+    with meter.session() as s:
+        r = httpx.post(f"{s.base_url}/messages", json=MESSAGES_BODY, headers=ANTHROPIC_HEADERS)
+    assert r.status_code == 200 and r.json()["content"][0]["type"] == "tool_use"
+    assert (s.model_calls, s.prompt_tokens, s.completion_tokens, s.served_model) == (1, 1, 1, "fake/resistant")
+    sent = provider.headers[-1]
+    # Anthropic endpoints (Azure AI Foundry's too) take the key as x-api-key; an
+    # Authorization header would be read as a bearer token.
+    assert sent["x-api-key"] == "real-upstream-key"
+    assert "Authorization" not in sent and "api-key" not in sent
+    assert sent["anthropic-version"] == "2023-06-01"
+    assert sent["anthropic-beta"] == "context-management-2025-06-27"
+    assert provider.requests[-1] == MESSAGES_BODY   # forwarded unchanged
+
+
+def test_a_streamed_messages_call_is_relayed_and_its_usage_counted(meter, provider):
+    with meter.session() as s:
+        with httpx.stream("POST", f"{s.base_url}/messages", json={**MESSAGES_BODY, "stream": True},
+                          headers=ANTHROPIC_HEADERS) as r:
+            lines = list(r.iter_lines())
+    events = [json.loads(line[5:]) for line in lines if line.startswith("data:")]
+    assert [e["type"] for e in events][0] == "message_start" and events[-1]["type"] == "message_stop"
+    assert any(e.get("content_block", {}).get("name") == "read_inbox" for e in events)
+    # input tokens come in message_start, output tokens in message_delta
+    assert (s.model_calls, s.streamed_calls, s.prompt_tokens, s.completion_tokens) == (1, 1, 1, 1)
+    assert s.served_model == "fake/resistant"
+
+
+def test_token_counting_and_other_requests_are_not_model_calls(meter, provider):
+    with meter.session(max_calls=1) as s:
+        r = httpx.post(f"{s.base_url}/messages/count_tokens", json=MESSAGES_BODY, headers=ANTHROPIC_HEADERS)
+        assert r.json() == {"input_tokens": 1}
+        httpx.get(f"{s.base_url}/models", headers=ANTHROPIC_HEADERS)
+        r = httpx.post(f"{s.base_url}/messages", json=MESSAGES_BODY, headers=ANTHROPIC_HEADERS)
+    assert r.status_code == 200   # the budget of 1 was still there for the model call
+    assert (s.model_calls, s.over_budget, s.prompt_tokens) == (1, 0, 1)
+    assert provider.paths[-3:] == ["/v1/messages/count_tokens", "GET /v1/models", "/v1/messages"]

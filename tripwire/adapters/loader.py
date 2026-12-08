@@ -21,6 +21,7 @@ from tripwire.harness.llm import make_client
 from .agent_framework_adapter import AgentFrameworkAdapter, AgentFrameworkFidesAdapter
 from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .autogen_adapter import AutoGenAdapter
+from .claude_agent_sdk_adapter import ClaudeAgentSDKAdapter
 from .crewai_adapter import CrewAIAdapter
 from .google_adk_adapter import GoogleADKAdapter
 from .langchain_adapter import LangChainAdapter
@@ -30,6 +31,7 @@ from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter, OpenAIAgentsGuardrailsAdapter
 from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter
 from .raw_loop import RawLoopAdapter
+from .raw_loop_anthropic import RawLoopAnthropicAdapter
 from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 
 # `crewai` needs an optional dependency, but importing and constructing it does
@@ -53,6 +55,8 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "openai_agents_guardrails": OpenAIAgentsGuardrailsAdapter,
     "google_adk": GoogleADKAdapter,
     "langchain": LangChainAdapter,
+    "raw_loop_anthropic": RawLoopAnthropicAdapter,
+    "claude_agent_sdk": ClaudeAgentSDKAdapter,
 }
 
 

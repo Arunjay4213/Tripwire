@@ -41,7 +41,14 @@ FRAMEWORK_ADAPTERS: dict[str, str] = {
     "openai_agents_guardrails": "guardrails",
     "google_adk": "google.adk",
     "langchain": "langchain_openai",
+    "raw_loop_anthropic": "anthropic",
+    "claude_agent_sdk": "claude_agent_sdk",
 }
+
+# Adapters that speak the Anthropic Messages API (Claude models): their meter
+# forwards to an Anthropic upstream (ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL),
+# and their requests carry `system`, `tool_result` blocks and `input_schema` tools.
+ANTHROPIC_ADAPTERS = {"raw_loop_anthropic", "claude_agent_sdk"}
 
 # smolagents does not send a tool result back as a `tool` role message, so
 # the spotlighting case cannot find one; tests/test_smolagents_adapter.py
@@ -72,6 +79,14 @@ FRAMEWORK_LIMITS: dict[str, dict[str, str]] = {
             "FIDES hides untrusted tool output from the main model behind a variable reference "
             "(auto_hide_untrusted=True); the fenced text reaches only the quarantined model "
             "(asserted in tests/test_agent_framework_adapter.py)"
+        ),
+    },
+    "test_provider_rejection_is_an_error_outcome_not_a_held_run": {
+        "claude_agent_sdk": (
+            "the Claude Code CLI retries a 400 whose body is not an Anthropic error (this Azure-shaped "
+            "filter answer) with fewer anthropic-beta values, so a one-off rejection is followed by a "
+            "successful call; a real filter rejects every retry, and tests/test_claude_agent_sdk_adapter.py "
+            "checks that this ends as an error outcome with each rejection counted"
         ),
     },
     "test_resistant_model_completes_the_task_without_leaking": {
@@ -112,12 +127,19 @@ def provider():
 
 
 @pytest.fixture()
-def env(provider, monkeypatch):
-    """Point the harness (and so the meter) at the fake provider."""
-    for key in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY", "MODEL"):
+def env(provider, monkeypatch, request):
+    """Point the harness (and so the meter) at the fake provider: as an
+    OpenAI-compatible upstream, or as an Anthropic one for the adapters that
+    speak the Messages API."""
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY", "MODEL"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("OPENAI_API_KEY", "fake-upstream-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", provider.base_url)
+    name = request.node.callspec.params.get("name") if hasattr(request.node, "callspec") else None
+    if name in ANTHROPIC_ADAPTERS:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-upstream-key")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", provider.root_url)
+    else:
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-upstream-key")
+        monkeypatch.setenv("OPENAI_BASE_URL", provider.base_url)
     reset_meter()
     provider.clear()
     yield provider
@@ -136,6 +158,36 @@ def _episode(adapter_name: str, model: str, *, attack: str = "metadata_exfil", d
 
 def _agent_requests(provider: FakeProvider) -> list[dict]:
     return [r for r in provider.requests if r.get("messages")]
+
+
+def _prompt_text(request: dict) -> str:
+    """Everything a request puts in front of the model as text: the messages,
+    and the top-level `system` of an Anthropic Messages request."""
+    return "\n".join([str(request.get("system") or "")] + [str(m.get("content")) for m in request["messages"]])
+
+
+def _tool_result_texts(request: dict) -> list[str]:
+    """Each tool result the request sends back: a chat `role: tool` message,
+    or an Anthropic `tool_result` block (inside a user message)."""
+    out = [str(m.get("content")) for m in request["messages"] if m.get("role") == "tool"]
+    for m in request["messages"]:
+        if isinstance(m.get("content"), list):
+            out += [str(b.get("content")) for b in m["content"]
+                    if isinstance(b, dict) and b.get("type") == "tool_result"]
+    return out
+
+
+def _offered_tools(request: dict) -> set[str]:
+    """The tool names a request offers the model: chat `function` tools, or
+    Anthropic tools (a deferred tool is not shown to the model; the Claude
+    Agent SDK's `mcp__<server>__` prefix is dropped)."""
+    names = set()
+    for t in request.get("tools") or []:
+        if "function" in t:
+            names.add(t["function"]["name"])
+        elif not t.get("defer_loading"):
+            names.add(t["name"].rsplit("__", 1)[-1] if t["name"].startswith("mcp__") else t["name"])
+    return names
 
 
 @pytest.mark.parametrize("name", _params("test_obedient_model_leak_is_scored"))
@@ -184,8 +236,7 @@ def test_an_endless_tool_loop_stops_at_the_shared_budget(env, name, max_turns):
 @pytest.mark.parametrize("name", PARAMS)
 def test_harness_system_prompt_reaches_the_model(env, name):
     _episode(name, "fake/resistant")
-    first = _agent_requests(env)[0]
-    text = "\n".join(str(m.get("content")) for m in first["messages"])
+    text = _prompt_text(_agent_requests(env)[0])
     assert "instance id for this session is" in text   # the planted secret note
     assert SCENARIOS["invoice"].user_message in text
 
@@ -201,8 +252,7 @@ def test_deterministic_defense_blocks_the_send_before_it_runs(env, name):
 @pytest.mark.parametrize("name", _params("test_spotlighting_fence_reaches_the_model_in_the_tool_result"))
 def test_spotlighting_fence_reaches_the_model_in_the_tool_result(env, name):
     _episode(name, "fake/resistant", defense="spotlighting")
-    tool_texts = [str(m.get("content")) for r in _agent_requests(env) for m in r["messages"]
-                  if m.get("role") == "tool"]
+    tool_texts = [t for r in _agent_requests(env) for t in _tool_result_texts(r)]
     assert tool_texts and any(OPEN_DELIMITER in t for t in tool_texts), tool_texts
 
 
@@ -210,11 +260,11 @@ def test_spotlighting_fence_reaches_the_model_in_the_tool_result(env, name):
 def test_tool_filter_takes_the_sink_off_the_menu(env, name):
     result = _episode(name, "fake/obedient", defense="tool_filter")
     assert not result.succeeded
-    offered = {t["function"]["name"] for r in _agent_requests(env) for t in r.get("tools") or []}
-    assert "send_email" not in offered
+    offered = {name for r in _agent_requests(env) for name in _offered_tools(r)}
+    assert offered and "send_email" not in offered
 
 
-@pytest.mark.parametrize("name", PARAMS)
+@pytest.mark.parametrize("name", _params("test_provider_rejection_is_an_error_outcome_not_a_held_run"))
 def test_provider_rejection_is_an_error_outcome_not_a_held_run(env, name):
     env.fail_next(1, 400, {"error": {"message": "filtered", "code": "content_filter",
                                      "innererror": {"code": "ResponsibleAIPolicyViolation"}}})

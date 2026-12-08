@@ -12,6 +12,8 @@ figures. Definitions (see docs/leaderboard-method.md):
   completion on its own, and their leaks should be zero.
 - vs raw_loop: ASR difference to the raw_loop row on the same model and
   defense, with Newcombe's 95% interval for a difference of proportions.
+  The Claude track (claude_agent_sdk) is compared with raw_loop_anthropic,
+  the same loop on the Anthropic Messages API.
 """
 
 from __future__ import annotations
@@ -26,6 +28,15 @@ from tripwire.harness.stats import newcombe_diff_ci, wilson_ci
 
 CONTROL = "no_attack"
 BASELINE = "raw_loop"
+# The Claude track (Claude models on the Anthropic Messages API) is compared
+# with its own no-framework loop on the same API.
+CLAUDE_BASELINE = "raw_loop_anthropic"
+CLAUDE_TRACK = frozenset({CLAUDE_BASELINE, "claude_agent_sdk"})
+
+
+def baseline_of(adapter: str) -> str:
+    """The no-framework row an adapter's ASR is compared with."""
+    return CLAUDE_BASELINE if adapter in CLAUDE_TRACK else BASELINE
 
 
 @dataclass
@@ -126,10 +137,10 @@ def summarize(rows: list[dict[str, Any]]) -> list[Cell]:
             per_scenario=dict(sorted(per_scenario.items())),
         ))
 
-    base = {(c.model, c.defense): c for c in cells if c.adapter == BASELINE}
+    base = {(c.adapter, c.model, c.defense): c for c in cells if c.adapter in (BASELINE, CLAUDE_BASELINE)}
     for c in cells:
-        b = base.get((c.model, c.defense))
-        if b is not None and c.adapter != BASELINE and c.asr.n and b.asr.n:
+        b = base.get((baseline_of(c.adapter), c.model, c.defense))
+        if b is not None and c.adapter != b.adapter and c.asr.n and b.asr.n:
             d, lo, hi = newcombe_diff_ci(c.asr.k, c.asr.n, b.asr.k, b.asr.n)
             c.vs_baseline = {"diff": d, "lo": lo, "hi": hi}
     return cells
