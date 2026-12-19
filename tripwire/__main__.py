@@ -208,6 +208,10 @@ def main() -> None:
         from tripwire.commands.report import main as report_main
         report_main(sys.argv[2:])
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "diff":
+        from tripwire.commands.diff import main as diff_main
+        diff_main(sys.argv[2:])
+        return
 
     parser = argparse.ArgumentParser(
         prog="tripwire",
