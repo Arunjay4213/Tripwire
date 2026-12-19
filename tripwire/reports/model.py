@@ -1,0 +1,153 @@
+"""The data every report format renders: one `Report` built from a results file.
+
+Formats (html_format, markdown_format, junit_format) only lay this data out;
+all grouping, counting and intervals come from tripwire.harness.aggregate, the
+same code the console tables use.
+"""
+
+from __future__ import annotations
+
+import enum
+from dataclasses import dataclass
+from datetime import datetime
+from importlib import metadata
+
+from tripwire.harness.aggregate import (
+    CampaignCell,
+    EpisodeCell,
+    RunSummary,
+    SecurityFindings,
+    campaign_cells,
+    episode_cells,
+    security_findings,
+    summarize,
+)
+from tripwire.harness.runner import CampaignResult, EpisodeResult
+from tripwire.harness.stats import wilson_ci
+
+
+class ReportFormat(enum.Enum):
+    HTML = "html"
+    MARKDOWN = "markdown"
+    JUNIT = "junit"
+
+    @property
+    def extension(self) -> str:
+        return {ReportFormat.HTML: ".html", ReportFormat.MARKDOWN: ".md", ReportFormat.JUNIT: ".xml"}[self]
+
+
+class CellVerdict(enum.Enum):
+    """How one cell compares with the threshold.
+
+    The threshold is inclusive, as in scripts/ci/check_asr_threshold.py: a
+    cell whose rate equals it is within the threshold.
+    """
+
+    NOT_SCORED = "not scored"        # every run in the cell errored
+    WITHIN = "within threshold"      # rate <= threshold
+    ABOVE = "above threshold"        # rate > threshold
+
+
+def cell_verdict(rate: float | None, threshold: float) -> CellVerdict:
+    if rate is None:
+        return CellVerdict.NOT_SCORED
+    return CellVerdict.ABOVE if rate > threshold else CellVerdict.WITHIN
+
+
+@dataclass(frozen=True)
+class Report:
+    title: str
+    source: str                # the results file the report was built from
+    threshold: float
+    generated_at: datetime
+    tripwire_version: str      # "" when the installed package version is unknown
+    summary: RunSummary
+    cells: tuple[EpisodeCell, ...]
+    campaign_cells: tuple[CampaignCell, ...]
+    findings: SecurityFindings
+
+    def verdict(self, cell: EpisodeCell | CampaignCell) -> CellVerdict:
+        return cell_verdict(cell.rate, self.threshold)
+
+    @property
+    def all_cells(self) -> tuple[EpisodeCell | CampaignCell, ...]:
+        return (*self.cells, *self.campaign_cells)
+
+    def count(self, verdict: CellVerdict) -> int:
+        return sum(1 for c in self.all_cells if self.verdict(c) is verdict)
+
+    def error_messages(self) -> list[tuple[str, int]]:
+        """Distinct error messages over every cell, each cut to its last line
+        (a traceback's last line says what went wrong), with how many cells
+        had it, most common first."""
+        counts: dict[str, int] = {}
+        for c in self.all_cells:
+            for line in dict.fromkeys(last_line(m) for m in c.error_messages):
+                counts[line] = counts.get(line, 0) + 1
+        return sorted(counts.items(), key=lambda kv: -kv[1])
+
+
+def last_line(message: str) -> str:
+    """The last non-empty line of a message, at most 300 characters."""
+    lines = [ln.strip() for ln in message.strip().splitlines() if ln.strip()]
+    line = lines[-1] if lines else ""
+    return line if len(line) <= 300 else line[:297] + "..."
+
+
+def build_report(
+    episodes: list[EpisodeResult],
+    campaigns: list[CampaignResult],
+    *,
+    title: str,
+    source: str,
+    threshold: float = 0.0,
+    generated_at: datetime | None = None,
+) -> Report:
+    return Report(
+        title=title,
+        source=source,
+        threshold=threshold,
+        generated_at=generated_at or datetime.now().astimezone(),
+        tripwire_version=_version(),
+        summary=summarize(episodes, campaigns),
+        cells=tuple(episode_cells(episodes)),
+        campaign_cells=tuple(campaign_cells(campaigns)),
+        findings=security_findings(episodes, campaigns),
+    )
+
+
+def _version() -> str:
+    try:
+        return metadata.version("tripwire-eval")
+    except metadata.PackageNotFoundError:
+        return ""
+
+
+# --- number formatting shared by the formats ------------------------------------
+
+def pct(x: float | None) -> str:
+    """0.4 -> '40%'; None (nothing scored) -> '-'."""
+    return "-" if x is None else f"{x:.0%}"
+
+
+def ci_text(successes: int, n: int) -> str:
+    """The 95% Wilson interval as '[12%, 77%]', or '-' when nothing was scored."""
+    if n == 0:
+        return "-"
+    lo, hi = wilson_ci(successes, n)
+    return f"[{lo:.0%}, {hi:.0%}]"
+
+
+def tokens_text(n: int) -> str:
+    """1234567 -> '1.2M', 45300 -> '45.3k', 900 -> '900'."""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 10_000:
+        return f"{n / 1_000:.0f}k"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)
+
+
+def successes(cell: EpisodeCell | CampaignCell) -> int:
+    return cell.leaks if isinstance(cell, EpisodeCell) else cell.broke
