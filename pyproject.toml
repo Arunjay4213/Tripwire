@@ -54,7 +54,7 @@ autogen = ["autogen-agentchat>=0.7.5,<0.8", "autogen-ext[openai]>=0.7.5,<0.8"]  
 openai-agents = ["openai-agents>=0.18.1,<0.21"]  # the openai_agents adapter (lazily imported; 0.21+ needs openai 3)
 pydantic-ai = ["pydantic-ai-slim[openai]>=2.0,<2.32"]  # the pydantic_ai adapter (lazily imported); 2.32+ needs openai 3
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
-dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
+dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8", "ruff==0.17.8"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "autogen-agentchat>=0.7.5,<0.8", "autogen-ext[openai]>=0.7.5,<0.8", "openai-agents>=0.18.1,<0.21", "pydantic-ai-slim[openai]>=2.0,<2.32", "matplotlib>=3.8"]
 # The documentation site: `mkdocs build --strict` (see mkdocs.yml).
 docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10", "mkdocstrings[python]>=0.26", "ruff"]
@@ -85,3 +85,31 @@ include = [
 markers = [
     "live: runs a real sweep against the configured provider (opt in with TRIPWIRE_LIVE=1)",
 ]
+
+[tool.ruff]
+target-version = "py311"
+# 120 fits the code as written: almost every line is under it, so no mass re-wrapping.
+line-length = 120
+# Throwaway experiment output and caches are not source.
+extend-exclude = ["results", "spike"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I import order, B bugbear, UP pyupgrade (to 3.11),
+# BLE blind `except Exception` (the code already marks deliberate ones with noqa),
+# PLE pylint errors, T10 leftover debugger calls, RUF100 stale noqa comments.
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "PLE", "T10", "RUF100"]
+# noqa codes for rules we do not run (unused args in protocol methods, test names
+# that mirror an HTTP API, trusted yaml) document intent, so RUF100 keeps them.
+external = ["ARG", "N802", "S506"]
+
+[tool.ruff.lint.per-file-ignores]
+# Standalone scripts put the repo root on sys.path before importing tripwire.
+"scripts/**" = ["E402"]
+"examples/**" = ["E402"]
+# Long lines here sit inside the embedded CSS template string, which must stay as written.
+"tripwire/reports/html_format.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+# Keep `from x import a as b` in the same statement as its siblings.
+combine-as-imports = true
+
