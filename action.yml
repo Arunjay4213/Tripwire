@@ -130,6 +130,7 @@ runs:
       shell: bash
       env:
         TRIPWIRE_OUTPUT: ${{ inputs.output }}
+        TRIPWIRE_THRESHOLD: ${{ inputs.threshold }}
       run: |
         if [ ! -f "$TRIPWIRE_OUTPUT" ]; then
           echo "Tripwire wrote no results file at $TRIPWIRE_OUTPUT, so there is no report." >> "$GITHUB_STEP_SUMMARY"
@@ -137,8 +138,11 @@ runs:
         fi
         html="${TRIPWIRE_OUTPUT%.gz}"
         html="${html%.json}.html"
-        python -m tripwire report "$TRIPWIRE_OUTPUT" --format markdown -o - >> "$GITHUB_STEP_SUMMARY"
-        python -m tripwire report "$TRIPWIRE_OUTPUT" --format html -o "$html"
+        # The same threshold as the gate, so the report and the gate agree on
+        # which cells are above it.
+        python -m tripwire report "$TRIPWIRE_OUTPUT" --format markdown --threshold "$TRIPWIRE_THRESHOLD" \
+          -o - >> "$GITHUB_STEP_SUMMARY"
+        python -m tripwire report "$TRIPWIRE_OUTPUT" --format html --threshold "$TRIPWIRE_THRESHOLD" -o "$html"
         echo "html=$html" >> "$GITHUB_OUTPUT"
 
     - name: Upload results and report

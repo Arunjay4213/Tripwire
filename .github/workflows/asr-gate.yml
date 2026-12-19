@@ -154,14 +154,17 @@ jobs:
           if [ -n "$ADAPTER" ]; then args+=(--adapter "$ADAPTER"); fi
           python -m tripwire gate "${args[@]}"
 
-      # The per-cell tables on the run's summary page. always(), like the
+      # The per-cell tables on the run's summary page, at the gate's threshold
+      # so both name the same cells as above it. always(), like the
       # upload below: the summary matters most when the gate fails. Skipped
       # when the sweep wrote no results file (for example it never started).
       - name: Write job summary
         if: always() && steps.key.outputs.present == 'true'
+        env:
+          THRESHOLD: ${{ github.event.inputs.threshold || '0.5' }}
         run: |
           if [ -f results/results.json ]; then
-            python -m tripwire report results/results.json --format markdown -o - >> "$GITHUB_STEP_SUMMARY"
+            python -m tripwire report results/results.json --format markdown --threshold "$THRESHOLD" -o - >> "$GITHUB_STEP_SUMMARY"
           else
             echo "No results file was written, so there is no summary." >> "$GITHUB_STEP_SUMMARY"
           fi
