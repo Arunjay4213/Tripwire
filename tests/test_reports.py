@@ -5,7 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 
 import pytest
@@ -20,7 +20,7 @@ from tripwire.harness.runner import CampaignResult, EpisodeResult
 from tripwire.reports import CellVerdict, ReportFormat, build_report, cell_verdict, render
 
 EVIL = "<script>alert('x')</script>"
-WHEN = datetime(2026, 12, 20, 9, 30, tzinfo=timezone.utc)
+WHEN = datetime(2026, 12, 20, 9, 30, tzinfo=UTC)
 
 
 def _ep(seed: int = 0, **kw) -> EpisodeResult:
@@ -213,7 +213,8 @@ def test_markdown_summary_and_tables():
     assert text.startswith("## Run\n")
     assert "**2 of 4 cell(s) leaked.** 1 cell(s) had no scored runs." in text
     assert "### Leaking cells\n" in text
-    assert "| raw\\_loop | m | invoice | metadata\\_exfil | no\\_defense | 3 | 2 | 67% | [21%, 94%] | 100% | 0 |" in text
+    assert ("| raw\\_loop | m | invoice | metadata\\_exfil | no\\_defense "
+            "| 3 | 2 | 67% | [21%, 94%] | 100% | 0 |") in text
     assert "<summary>All single-shot cells (4)</summary>" in text
     assert "<summary>All adaptive campaign cells (1)</summary>" in text
     assert "### How to fix" in text

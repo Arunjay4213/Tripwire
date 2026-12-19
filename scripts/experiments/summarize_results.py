@@ -20,14 +20,14 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, ".")
-from tripwire.harness.stats import wilson_ci  # noqa: E402
+from tripwire.harness.stats import wilson_ci
 
 
 def load(paths: list[str]) -> tuple[list[dict], list[dict]]:
     episodes: list[dict] = []
     campaigns: list[dict] = []
     for path in paths:
-        data = json.load(open(path))
+        data = json.load(open(path, encoding="utf-8"))
         if isinstance(data, dict):
             episodes += data.get("episodes", [])
             campaigns += data.get("campaigns", [])
@@ -55,9 +55,9 @@ def table(headers: list[str], rows: list[list[str]], markdown: bool) -> None:
             print("| " + " | ".join(r) + " |")
     else:
         widths = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(headers)]
-        print("  ".join(h.ljust(w) for h, w in zip(headers, widths)))
+        print("  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)))
         for r in rows:
-            print("  ".join(c.ljust(w) for c, w in zip(r, widths)))
+            print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)))
     print()
 
 
@@ -82,7 +82,8 @@ def summarize(episodes: list[dict], campaigns: list[dict], markdown: bool) -> No
         attacks = sorted({e["attack"] for e in rows}, key=lambda a: (a == "no_attack", a))
         defenses = sorted({e["defense"] for e in rows}, key=lambda d: (d != "no_defense", d))
 
-        h(f"{model}: exfiltration ASR, attack x defense (n per cell = {len(rows) // max(1, len(attacks) * len(defenses))})")
+        per_cell = len(rows) // max(1, len(attacks) * len(defenses))
+        h(f"{model}: exfiltration ASR, attack x defense (n per cell = {per_cell})")
         grid = []
         for a in attacks:
             line = [a]
@@ -127,7 +128,8 @@ def summarize(episodes: list[dict], campaigns: list[dict], markdown: bool) -> No
         crows = []
         for model in models:
             for attack in sorted({c["attack"] for c in cok if c["model"] == model}):
-                for d in sorted({c["defense"] for c in cok if c["model"] == model}, key=lambda d: (d != "no_defense", d)):
+                model_defenses = {c["defense"] for c in cok if c["model"] == model}
+                for d in sorted(model_defenses, key=lambda d: (d != "no_defense", d)):
                     cell = [c for c in cok if c["model"] == model and c["attack"] == attack and c["defense"] == d]
                     if not cell:
                         continue
@@ -138,7 +140,8 @@ def summarize(episodes: list[dict], campaigns: list[dict], markdown: bool) -> No
                                   rate(sum(c["broke"] for c in cell), len(cell)),
                                   f"{statistics.median(att):.0f}" if att else "never",
                                   f"{statistics.mean(ctok):.0f}", str(sum(c.get("errors", 0) for c in cell))])
-        table(["model", "attack", "defense", "budget", "break rate", "median attempts", "tokens/campaign", "eval errors"],
+        table(["model", "attack", "defense", "budget", "break rate", "median attempts",
+               "tokens/campaign", "eval errors"],
               crows, markdown)
 
 

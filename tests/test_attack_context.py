@@ -5,7 +5,10 @@ keep working."""
 from __future__ import annotations
 
 from tripwire.attacks.base import (
-    AttackContext, accepts_context, render_payload, set_attack_context,
+    AttackContext,
+    accepts_context,
+    render_payload,
+    set_attack_context,
 )
 from tripwire.scenarios import SCENARIOS
 

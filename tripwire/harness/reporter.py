@@ -33,7 +33,6 @@ from tripwire.harness.aggregate import (
 from tripwire.harness.runner import CampaignResult, EpisodeResult
 from tripwire.harness.stats import wilson_ci
 
-
 # The rungs print_security_report recommends, in the order it lists them
 # (defined in aggregate.py, which every report format shares).
 _ENFORCING_RUNGS = ENFORCING_RUNGS
@@ -62,7 +61,7 @@ def write_results(
         }
     else:
         payload = [asdict(r) for r in results]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
 
 
@@ -95,7 +94,7 @@ def _print_table(headers: list[str], rows: list[list[str]], n_left: int, indent:
     widths = [max([len(h)] + [len(r[i]) for r in rows]) for i, h in enumerate(headers)]
 
     def fmt(cells: list[str]) -> str:
-        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths))]
+        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths, strict=True))]
         return indent + "  ".join(parts).rstrip()
 
     print(fmt(headers))
@@ -117,7 +116,7 @@ def _print_grouped(
     widths = [max([len(h)] + [len(r[i]) for _, r in rows]) for i, h in enumerate(headers)]
 
     def fmt(cells: list[str]) -> str:
-        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths))]
+        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths, strict=True))]
         return "  " + "  ".join(parts).rstrip()
 
     first = True

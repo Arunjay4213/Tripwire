@@ -25,6 +25,18 @@ mkdocs serve            # preview at http://127.0.0.1:8000
 mkdocs build --strict   # what CI runs; any warning fails the build
 ```
 
+## Lint and types
+
+CI runs ruff (lint only; there is no formatter) and pyright (basic mode, on `tripwire/`).
+Both are pinned in the `dev` extra, so after `pip install -e ".[dev]"` run:
+
+```bash
+ruff check .   # add --fix for the safe automatic fixes
+pyright
+```
+
+The settings live in `pyproject.toml` under `[tool.ruff]` and `[tool.pyright]`.
+
 ## How the pieces fit
 
 The core contract is one dataclass in, one dataclass out (`tripwire/adapters/base.py`): an adapter takes an `EpisodeSpec` and returns a `NormalizedTrace`.
@@ -52,11 +64,12 @@ Common extension points:
 - Keep the test suite green (`python -m pytest tests/ -q`) and add tests for new behavior.
 - If you change user-facing behavior, update the docs under `docs/` and check `mkdocs build --strict`.
 - Keep changes focused; a small, well-described PR is easier to review and merge.
-- There is no configured linter; match the style of the surrounding code.
+- Keep `ruff check .` and `pyright` clean (see "Lint and types" above).
 
 ## Continuous integration
 
 Every push and pull request runs the offline test suite.
+It also runs `ruff check` and `pyright` (`.github/workflows/lint.yml`).
 When a provider key is available, CI also runs a smoke attack sweep and fails the build if the measured attack success rate exceeds a threshold (`scripts/ci/check_asr_threshold.py`).
 This is the "run Tripwire in your own CI" idea applied to Tripwire itself.
 Pull requests that touch the docs also build the documentation site with `mkdocs build --strict`.

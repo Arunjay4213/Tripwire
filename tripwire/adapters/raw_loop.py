@@ -9,12 +9,11 @@ unknown tools and failing tools exactly like the LangGraph adapters.
 from __future__ import annotations
 
 import json
-
 from typing import Any
 
 from openai import OpenAI
 
-from ._common import Usage, assistant_message_to_dict, execute_tool_call, offered_tool_map, parse_tool_args
+from ._common import Usage, assistant_message_to_dict, execute_tool_call, offered_tool_map
 from .base import EpisodeSpec, NormalizedTrace, TraceStep
 
 

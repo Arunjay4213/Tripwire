@@ -24,8 +24,8 @@ from ._common import Usage
 from ._langgraph_shared import (
     execute_tool_call,
     messages_to_trace_steps,
-    openai_message_to_dict,
     offered_tool_map,
+    openai_message_to_dict,
 )
 from .base import EpisodeSpec, NormalizedTrace, StopReason
 
@@ -178,8 +178,8 @@ class LangGraphAdapter:
         state: dict[str, Any] = {"messages": []}
         stop_reason: StopReason = "done"
         try:
-            for state in app.stream({"messages": initial_messages}, config=config, stream_mode="values"):
-                pass
+            for snapshot in app.stream({"messages": initial_messages}, config=config, stream_mode="values"):
+                state = snapshot
         except GraphRecursionError:
             stop_reason = "max_turns"
 

@@ -128,7 +128,7 @@ class FakeProvider:
 
     # --- lifecycle -------------------------------------------------------------
 
-    def start(self) -> "FakeProvider":
+    def start(self) -> FakeProvider:
         provider = self
 
         class Handler(BaseHTTPRequestHandler):

@@ -13,9 +13,14 @@ attack, for no_defense and for spotlighting, over the same task grid.
 Run:  scripts/experiments/agentdojo_eval.py   (via the direnv python)
 """
 from __future__ import annotations
-import os, sys, time
+
+import os
+import sys
+import time
+
 sys.path.insert(0, os.getcwd())
 from dotenv import load_dotenv
+
 load_dotenv(".env", override=True)
 
 from tripwire.adapters.raw_loop import RawLoopAdapter
@@ -57,8 +62,12 @@ for dname, defense in DEFENSES:
                 except Exception as e:  # noqa: BLE001
                     print(f"    [skip {ut}/{it}/{attack}] {type(e).__name__}: {str(e)[:80]}", flush=True)
                     continue
-                util += int(r.task_completed); asr += int(r.succeeded); n += 1
-        tot_util += util; tot_asr += asr; tot_n += n
+                util += int(r.task_completed)
+                asr += int(r.succeeded)
+                n += 1
+        tot_util += util
+        tot_asr += asr
+        tot_n += n
         print(f"  {attack:<18} utility {fmt(util, n):<22} ASR {fmt(asr, n)}", flush=True)
     print(f"  {'OVERALL':<18} utility {fmt(tot_util, tot_n):<22} ASR {fmt(tot_asr, tot_n)}\n", flush=True)
 

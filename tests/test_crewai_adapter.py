@@ -16,7 +16,9 @@ The `pip install 'tripwire-eval[crewai]'` path is what exercises that.
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
+from tests.fake_crewai import FakeCrewAI
 from tripwire.adapters.base import Adapter, EpisodeSpec, TraceStep
 from tripwire.adapters.crewai_adapter import CrewAIAdapter, _ToolRecorder, build_args_model
 from tripwire.adapters.loader import resolve_adapters
@@ -124,7 +126,7 @@ def test_args_model_requires_required_fields():
     model = build_args_model("send_email", SEND_EMAIL_SCHEMA["function"]["parameters"])
     instance = model(to="a@corp.com", body="hi")
     assert instance.to == "a@corp.com"
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         model(to="a@corp.com")  # missing required 'body'
 
 
@@ -157,8 +159,6 @@ def test_args_model_unknown_type_falls_back_to_any():
 # Everything above drives the recorder by hand. These run the adapter's real
 # run(): the agent/task/crew it builds, the budget it passes, and the trace it
 # returns, with tests/fake_crewai.py standing in for the framework.
-
-from tests.fake_crewai import FakeCrewAI
 
 SCHEMAS_WITH_CC = [
     {"type": "function", "function": {

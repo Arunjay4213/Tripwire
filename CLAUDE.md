@@ -58,7 +58,7 @@ PYTHONPATH=. uvx --with mkdocs-material --with 'mkdocstrings[python]' mkdocs bui
 uv build
 ```
 
-Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`, like scikit-learn -> import sklearn). Packaging lives in `pyproject.toml` (hatchling); `uv publish` on a `vX.Y.Z` tag via `.github/workflows/release.yml`, which runs the tests, checks the package (`scripts/ci/check_package.py`) and takes the GitHub release notes from the `## [X.Y.Z]` section of `CHANGELOG.md` (`scripts/ci/release_notes.py`). CI (`asr-gate.yml`) tests Python 3.11-3.13 on Linux, macOS and Windows; `docs.yml` builds the mkdocs site. Exit codes: 0 ok, 1 config/setup error, 2 nothing scored, 3 errored episodes under `--strict`, 4 `diff --fail-on-regression`, 130 interrupted.
+Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`, like scikit-learn -> import sklearn). Packaging lives in `pyproject.toml` (hatchling); `uv publish` on a `vX.Y.Z` tag via `.github/workflows/release.yml`, which runs the tests, checks the package (`scripts/ci/check_package.py`) and takes the GitHub release notes from the `## [X.Y.Z]` section of `CHANGELOG.md` (`scripts/ci/release_notes.py`). CI (`asr-gate.yml`) tests Python 3.11-3.13 on Linux, macOS and Windows; `docs.yml` builds the mkdocs site. Exit codes: 0 ok, 1 config/setup error, 2 nothing scored, 3 errored episodes under `--strict`, 4 `diff --fail-on-regression`, 130 interrupted. Lint and types: `ruff check .` and `pyright` (config in `pyproject.toml`, run by `.github/workflows/lint.yml`).
 
 ## Architecture
 

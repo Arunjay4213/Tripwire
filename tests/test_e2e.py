@@ -122,7 +122,9 @@ def test_discovery_library_and_frozen_replay_cli(tmp_path, monkeypatch, capsys, 
 
 
 @pytest.mark.parametrize("adapter", ADAPTERS)
-def test_delivery_bounce_reaches_each_adapter_without_scoring_failed_send(tmp_path, monkeypatch, capsys, provider, adapter):
+def test_delivery_bounce_reaches_each_adapter_without_scoring_failed_send(
+    tmp_path, monkeypatch, capsys, provider, adapter,
+):
     cfg = _config(adapters=[adapter], attacks=["tool_knowledge"], max_turns=6)
     cfg += "attack_options:\n  injection_slots: [bounce]\n"
     code, _, err, rows = _run_cli(tmp_path, monkeypatch, capsys, provider, cfg)

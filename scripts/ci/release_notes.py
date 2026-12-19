@@ -22,10 +22,8 @@ def section(text: str, version: str) -> str | None:
     """The body under `## [version]`, without the heading, or None if absent."""
     heading = re.compile(rf"^## \[{re.escape(version)}\](\s|$)")
     lines = text.splitlines()
-    for start, line in enumerate(lines):
-        if heading.match(line):
-            break
-    else:
+    start = next((i for i, line in enumerate(lines) if heading.match(line)), None)
+    if start is None:
         return None
     body: list[str] = []
     for line in lines[start + 1:]:

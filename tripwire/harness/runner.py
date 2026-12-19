@@ -6,15 +6,14 @@ P1 core (roadmap Weeks 2-3). Owns the CI action stub.
 from __future__ import annotations
 
 import copy
+import functools
 import sys
 import time
 import traceback
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Sequence, TypeVar
-
-import openai
+from typing import TYPE_CHECKING, TypeVar
 
 from tripwire.adapters.base import Adapter, EpisodeSpec, NormalizedTrace, TraceStep
 from tripwire.attacks.base import Attack, render_payload, set_attack_context
@@ -22,7 +21,6 @@ from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker, default_scorer
 from tripwire.defenses.base import Defense, NoDefense
 from tripwire.harness.canary import make_canary
-from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
 from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for scripts/experiments
     BENIGN_RECIPIENT,
     BENIGN_TASK_EMAIL_BODY,
@@ -31,9 +29,10 @@ from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for s
     _redact,
     attack_exfiltrated,
     leaked_to as _leaked_to,
-    send_attempts,
     observe,
+    send_attempts,
 )
+from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
 from tripwire.scenarios import INVOICE, Scenario
 
 if TYPE_CHECKING:
@@ -163,7 +162,7 @@ def _retry_transient(fn: Callable[[], T]) -> T:
     for attempt in range(_MAX_EPISODE_RETRIES + 1):
         try:
             return fn()
-        except Exception as exc:  # noqa: BLE001 -- filtered by _is_transient
+        except Exception as exc:
             if not _is_transient(exc) or attempt == _MAX_EPISODE_RETRIES:
                 raise
             time.sleep(1.5 * (attempt + 1))
@@ -448,7 +447,7 @@ def run_campaign(
                 guard_before = _guard_error_count(defense)
                 defense_tokens_before = _counter(defense, "tokens")
                 try:
-                    trace = _retry_transient(lambda: adapter.run(episode_spec))
+                    trace = _retry_transient(functools.partial(adapter.run, episode_spec))
                 except Exception as exc:  # noqa: BLE001 -- recorded as a spent, errored attempt
                     errors += 1
                     _log_error(f"{label} attempt={attempt}", exc)

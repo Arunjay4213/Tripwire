@@ -64,7 +64,7 @@ from typing import Any
 
 from tripwire.harness.llm import active_provider
 
-from ._common import Usage, ToolOutcome, assistant_message_to_dict, execute_tool_call, offered_tool_map, parse_tool_args
+from ._common import ToolOutcome, Usage, assistant_message_to_dict, execute_tool_call, offered_tool_map, parse_tool_args
 from .base import EpisodeSpec, NormalizedTrace, StepType, TraceStep
 
 INSTALL_COMMAND = 'pip install "tripwire-eval[autogen]"'
@@ -83,11 +83,11 @@ def _import_autogen() -> dict[str, Any]:
     """Import the AutoGen pieces the adapter uses, with the install command in
     the error when they are missing."""
     try:
-        from autogen_agentchat.agents import AssistantAgent
-        from autogen_agentchat.messages import TextMessage, ToolCallSummaryMessage
-        from autogen_core.models import FunctionExecutionResult, ModelFamily, ModelInfo
-        from autogen_core.tools import BaseTool
-        from autogen_ext.models.openai import BaseOpenAIChatCompletionClient
+        from autogen_agentchat.agents import AssistantAgent  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_agentchat.messages import TextMessage, ToolCallSummaryMessage  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_core.models import FunctionExecutionResult, ModelFamily, ModelInfo  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_core.tools import BaseTool  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_ext.models.openai import BaseOpenAIChatCompletionClient  # pyright: ignore[reportMissingImports]  # optional extra
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     # AutoGen warns on every response whose model id differs from the
@@ -170,7 +170,7 @@ class EpisodeRecorder:
             return
         if text:
             self._add("model_output", content=text)
-        for sdk_call, call in zip(message.tool_calls, calls):
+        for sdk_call, call in zip(message.tool_calls, calls, strict=True):
             sdk_call.id = call["id"]
             sdk_call.function.arguments = call["function"]["arguments"]
         self._requested_names = {call["id"]: call["function"]["name"] for call in calls}

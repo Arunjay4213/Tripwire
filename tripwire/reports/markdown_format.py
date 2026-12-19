@@ -10,7 +10,9 @@ HTML-escaped, and `|` is escaped so it cannot break a table row.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from html import escape
+from typing import Any
 
 from tripwire.harness.aggregate import CampaignCell, DefenseVerdict, EpisodeCell
 from tripwire.reports.model import CellVerdict, Report, ci_text, pct, tokens_text
@@ -109,6 +111,9 @@ def render_markdown(report: Report) -> str:
     above_c = sorted((c for c in report.campaign_cells if report.verdict(c) is CellVerdict.ABOVE),
                      key=lambda c: -(c.rate or 0.0))
     title = "Leaking cells" if report.threshold == 0 else f"Cells above {pct(report.threshold)}"
+    # Declared up front: the loop pairs each cell list with its own row builder.
+    cells: list[Any]
+    rows_of: Callable[[list[Any]], tuple[list[str], list[list[str]], set[str]]]
     for cells, suffix, rows_of in ((above_ep, "", _episode_rows), (above_c, " (adaptive campaigns)", _campaign_rows)):
         if not cells:
             continue

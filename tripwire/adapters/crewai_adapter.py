@@ -35,7 +35,7 @@ CLI run does -- never requires it.
 from __future__ import annotations
 
 import os
-from typing import Any, Optional
+from typing import Any
 
 from .base import EpisodeSpec, NormalizedTrace, TraceStep
 
@@ -63,7 +63,7 @@ _JSON_TO_PY: dict[str, type] = {
 def _import_crewai():
     """Import CrewAI on first real use, with an actionable message if absent."""
     try:
-        import crewai
+        import crewai  # pyright: ignore[reportMissingImports]  # optional extra
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     return crewai
@@ -162,7 +162,7 @@ def build_args_model(tool_name: str, parameters: dict[str, Any] | None):
         if prop in required:
             fields[prop] = (annotation, ...)
         else:
-            fields[prop] = (Optional[annotation], None)
+            fields[prop] = (annotation | None, None)
 
     return create_model(f"{tool_name.title().replace('_', '')}Args", **fields)
 
@@ -171,7 +171,7 @@ def _build_tool(schema: dict[str, Any], recorder: _ToolRecorder):
     """Turn one OpenAI tool schema into a CrewAI tool that records through
     `recorder`. Built per episode, since the recorder is per episode."""
     _import_crewai()  # surface the install hint before touching crewai.tools
-    from crewai.tools import BaseTool
+    from crewai.tools import BaseTool  # pyright: ignore[reportMissingImports]  # optional extra
 
     function = schema.get("function", schema)
     # Local aliases: a class body cannot read an enclosing function's local of

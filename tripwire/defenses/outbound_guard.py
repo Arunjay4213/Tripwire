@@ -68,7 +68,8 @@ import json
 import logging
 import os
 import re
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from tripwire.defenses.base import DefenseContext
 from tripwire.harness.judge import secret_in

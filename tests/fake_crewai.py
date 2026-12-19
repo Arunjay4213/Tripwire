@@ -27,7 +27,7 @@ class FakeCrewAI:
         self.llms: list[dict[str, Any]] = []
         self.crews: list[dict[str, Any]] = []
 
-    def install(self, monkeypatch) -> "FakeCrewAI":
+    def install(self, monkeypatch) -> FakeCrewAI:
         fake = self
 
         class BaseTool:

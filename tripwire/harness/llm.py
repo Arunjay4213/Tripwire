@@ -23,9 +23,13 @@ from __future__ import annotations
 
 import os
 from enum import Enum
+from typing import TYPE_CHECKING, cast
 
 import openai
 from openai import OpenAI
+
+if TYPE_CHECKING:
+    from openai.types.chat import ChatCompletionMessageParam
 
 
 class _Provider:
@@ -157,7 +161,9 @@ def chat_completion(client: OpenAI, *, model: str, messages: list[dict], **param
     while True:
         try:
             return client.chat.completions.create(
-                model=model, messages=messages, **_without_rejected(params, rejected)
+                model=model,
+                messages=cast("list[ChatCompletionMessageParam]", messages),
+                **_without_rejected(params, rejected),
             )
         except openai.BadRequestError as e:
             param = _rejected_param(e)

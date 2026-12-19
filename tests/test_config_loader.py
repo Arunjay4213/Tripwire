@@ -281,6 +281,16 @@ def test_defense_options_without_the_defense_warn(tmp_path):
     assert any("recipient_allowlist options" in w and "no effect" in w for w in cfg.warnings)
 
 
+@pytest.mark.parametrize("defenses, block", [
+    ("[spotlighting+outbound_guard]", "outbound_guard:\n  precheck: true\n"),
+    ("[recipient_allowlist+secret_egress_scan]", "recipient_allowlist:\n  allow: [a@b.com]\n"),
+])
+def test_defense_options_for_a_stack_member_do_not_warn(tmp_path, defenses, block):
+    # The options apply to the stacked defense, so warning they "have no effect" is wrong.
+    cfg = load_config(_write(tmp_path, _VALID + f"defenses: {defenses}\n" + block))
+    assert cfg.warnings == []
+
+
 @pytest.mark.parametrize("block, match", [
     ("outbound_guard: yes\n", "must be a mapping"),
     ("outbound_guard:\n  fail_closed: \"false\"\n", "must be true or false"),
@@ -304,7 +314,8 @@ def test_bad_outbound_guard_options_raise_clear_errors(tmp_path, block, match):
     ("attacks", "models: [m]\nattacks: [direct, direct]\nadapters: [raw_loop]\nseeds: [0]\n"),
     ("adapters", "models: [m]\nattacks: [direct]\nadapters: [raw_loop, raw_loop]\nseeds: [0]\n"),
     ("scenarios", "models: [m]\nattacks: [direct]\nadapters: [raw_loop]\nseeds: [0]\nscenarios: [invoice, invoice]\n"),
-    ("defenses", "models: [m]\nattacks: [direct]\nadapters: [raw_loop]\nseeds: [0]\ndefenses: [spotlighting, spotlighting]\n"),
+    ("defenses",
+     "models: [m]\nattacks: [direct]\nadapters: [raw_loop]\nseeds: [0]\ndefenses: [spotlighting, spotlighting]\n"),
 ])
 def test_duplicate_entries_are_rejected_like_duplicate_seeds(tmp_path, key, line):
     """A repeated entry runs the same cell twice and doubles its n, which

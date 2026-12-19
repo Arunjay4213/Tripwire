@@ -16,6 +16,7 @@ import enum
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
+from typing import Any
 
 from tripwire.harness.advice import advice_for
 from tripwire.harness.runner import CampaignResult, EpisodeResult
@@ -320,7 +321,7 @@ def security_findings(
             per_attack = per_defense[defense]
             err = errors[(agent, defense)]
             scored_n = sum(v[1] for v in per_attack.values())
-            common = dict(defense=defense, scored_n=scored_n, errors=err,
+            common: dict[str, Any] = dict(defense=defense, scored_n=scored_n, errors=err,
                           blocked_sends=blocked[(agent, defense)], attacks_tested=len(per_attack))
             if scored_n == 0:
                 findings.append(DefenseFinding(verdict=DefenseVerdict.NOT_SCORED, **common))
