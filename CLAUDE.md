@@ -42,7 +42,7 @@ python -m tripwire --config <cfg> --agent path/to/your_agent.py
 uv build
 ```
 
-Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`, like scikit-learn -> import sklearn). Packaging lives in `pyproject.toml` (hatchling); `uv publish` on a `vX.Y.Z` tag via `.github/workflows/release.yml`. No linter configured.
+Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`, like scikit-learn -> import sklearn). Packaging lives in `pyproject.toml` (hatchling); `uv publish` on a `vX.Y.Z` tag via `.github/workflows/release.yml`. Lint and types: `ruff check .` and `pyright` (config in `pyproject.toml`, run by `.github/workflows/lint.yml`).
 
 ## Architecture
 
