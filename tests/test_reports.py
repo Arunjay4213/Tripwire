@@ -178,7 +178,7 @@ def test_html_without_campaigns_has_no_campaign_section():
 def test_html_campaigns_only_has_no_empty_episode_tiles():
     text = render(_report([], [_camp()]), ReportFormat.HTML)
     assert "Adaptive campaigns" in text
-    assert "No single-shot episodes in this file." in text
+    assert "Single-shot attacks" not in text
     assert ">Episodes<" not in text
     _check_html(text)
 

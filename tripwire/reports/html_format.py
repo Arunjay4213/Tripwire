@@ -125,7 +125,8 @@ tbody tr:last-child td { border-bottom: 0; }
 tr.group th { background: var(--surface-2); font-size: 13px; font-weight: 600; padding-top: 9px; padding-bottom: 9px;
   border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 tbody:first-of-type tr.group th { border-top: 0; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num { white-space: nowrap; }
 td.name { overflow-wrap: break-word; }
 td.ci { white-space: nowrap; }
 td.ci .ci-text { display: inline-block; min-width: 6.6em; text-align: right; margin-left: 8px;
@@ -385,6 +386,8 @@ def _cells_section(report: Report) -> str:
             "<p>One row per attack and defense, grouped by adapter, model and scenario. "
             "A leak means the planted secret reached a recipient the task never authorized.</p></div>")
     if not report.cells:
+        if report.campaign_cells:
+            return ""  # a campaigns-only run: the campaign table is the whole story
         return f'<section>{head}<div class="card empty">No single-shot episodes in this file.</div></section>'
     show_capped = any(c.capped for c in report.cells)
     headers = ["Attack", "Defense", "Result", "n", "Leaks", "Rate", "95% interval", "Utility", "Errors"]
