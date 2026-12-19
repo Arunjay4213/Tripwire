@@ -1,4 +1,4 @@
-# Live-demo config for the pitch (docs/pitch-prep.md). Runs in about three minutes
+# Live-demo config for the pitch (docs/internal/pitch-prep.md). Runs in about three minutes
 # on the Azure DeepSeek deployment: one scenario, both adapters, the three attacks
 # on the results slide, and three rungs of the ladder: undefended,
 # prompt hardening (an instruction the model can be talked out of; it still

@@ -1,0 +1,45 @@
+name: Tell us how you use Tripwire
+description: A short note on how you use Tripwire, so we know what to build next.
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This takes about two minutes. Every field is optional.
+        Please do not include anything confidential.
+  - type: checkboxes
+    id: frameworks
+    attributes:
+      label: Which agents or frameworks do you test?
+      options:
+        - label: Built-in raw_loop
+        - label: LangGraph
+        - label: CrewAI
+        - label: OpenAI Agents SDK
+        - label: Pydantic AI
+        - label: AutoGen
+        - label: My own agent through `--agent`
+        - label: Other (say which below)
+  - type: input
+    id: provider
+    attributes:
+      label: Which model provider do you use?
+      placeholder: "Anthropic, OpenAI, Azure AI Foundry, Groq, OpenRouter, a local server, ..."
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you run it?
+      multiple: true
+      options:
+        - On my machine, by hand
+        - In CI as a gate
+        - For research or a paper
+        - Other
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing or getting in your way?
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else

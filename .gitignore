@@ -36,3 +36,6 @@ spike/
 
 # local demo-video sandbox
 demo/
+
+# mkdocs build output
+site/
