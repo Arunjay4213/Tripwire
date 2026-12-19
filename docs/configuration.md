@@ -7,8 +7,9 @@ It was written from that code and from the packaged examples [`threat_model.exam
 
 The loader is strict.
 An unknown key at any level is an error, with a "did you mean" hint, so a misspelled `defense:` cannot silently fall back to the undefended baseline.
-A wrong type, an unknown name, or a repeated entry in a list is also an error.
-The CLI prints these as one line and exits with code 1.
+A wrong type, an unknown name, a repeated entry in a list, or a key written twice in the same mapping is also an error.
+The CLI prints these as one line that names the file and the field, and exits with code 1.
+[Troubleshooting](troubleshooting.md#config-errors) shows examples.
 Problems that do not change what runs (for example options for a defense that is not in `defenses`) are printed as warnings before the sweep.
 
 ## A complete example
@@ -67,7 +68,7 @@ A repeated model, attack, scenario or defense would run the same cell twice and 
 ### `models`
 
 The model ids to test, as the active provider names them (for example `claude-haiku-4-5`, `gpt-4o-mini`, `openai/gpt-oss-20b`).
-The loader does not check them against the provider; use `tripwire --preflight` for that.
+The loader does not check them against the provider; use `tripwire doctor --config PATH` or `tripwire --preflight` for that.
 The provider is chosen by environment variables, not by this file (see [Getting started](getting-started.md#set-a-provider-key)).
 
 ### `adapters`
@@ -80,6 +81,9 @@ The built-in agents to test.
 | `langgraph` | a single-agent LangGraph tool loop |
 | `multi_agent` | a LangGraph relay: agent A reads and summarizes for agent B, which sends |
 | `crewai` | a CrewAI crew; needs `pip install 'tripwire-eval[crewai]'` at run time |
+| `autogen` | an AutoGen AgentChat `AssistantAgent`; needs `pip install 'tripwire-eval[autogen]'` ([guide](adapter-autogen.md)) |
+| `openai_agents` | an OpenAI Agents SDK agent; needs `pip install 'tripwire-eval[openai-agents]'` ([guide](adapter-openai-agents.md)) |
+| `pydantic_ai` | a Pydantic AI agent; needs `pip install 'tripwire-eval[pydantic-ai]'` ([guide](adapter-pydantic-ai.md)) |
 
 `tripwire --agent PATH` replaces this list with your own agent, but the key is still required.
 
@@ -154,7 +158,8 @@ Every combination of slot and knowledge mode is added as its own scenario cell, 
 A profile other than `append` with `known` is reported under its own name, for example `helpdesk/bounce/label_unknown`.
 [Attacks](attacks.md) explains the profiles.
 
-If you write the key, it must be a mapping: `attack_options:` with no value is an error, unlike `outbound_guard`, `recipient_allowlist` and `limits`, where an empty value means the defaults.
+If you write the key, it must be a mapping.
+`attack_options:` with no value means the defaults, the same as for `outbound_guard`, `recipient_allowlist` and `limits`.
 
 ### `outbound_guard`
 
@@ -201,7 +206,7 @@ The key has no effect, with a warning, when `tool_filter` is not in `defenses`.
 | `smoke` | bool | `false` | same as `--smoke`: one seed, and only the first model, scenario, attack and defense |
 
 The token cap is checked between cells, so a cell that has started always finishes and the total can go over the cap by the cells in flight.
-Cells that were not run are reported at the end of the sweep.
+Cells that were not run are reported at the end of the sweep, and the checkpoint is kept so `--resume` can run them after you raise the cap (see [Running long sweeps](running-sweeps.md#checkpoints)).
 The count includes the target's tokens, the defense model's tokens and the attacker's tokens.
 
 ## Environment variables

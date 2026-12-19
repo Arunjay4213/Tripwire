@@ -16,6 +16,9 @@ Optional extras:
 | Extra | What it adds |
 |---|---|
 | `tripwire-eval[crewai]` | the `crewai` adapter |
+| `tripwire-eval[autogen]` | the `autogen` adapter ([AutoGen adapter](adapter-autogen.md)) |
+| `tripwire-eval[openai-agents]` | the `openai_agents` adapter ([OpenAI Agents SDK adapter](adapter-openai-agents.md)) |
+| `tripwire-eval[pydantic-ai]` | the `pydantic_ai` adapter ([Pydantic AI adapter](adapter-pydantic-ai.md)) |
 | `tripwire-eval[agentdojo]` | the bridge to the real AgentDojo benchmark |
 | `tripwire-eval[viz]` | matplotlib, for the analysis plots |
 | `tripwire-eval[all]` | all of the above |
@@ -69,6 +72,7 @@ It picks the provider from the first of these environment variables that is set,
 Set exactly one key if you can, so it is clear which provider runs.
 `OPENAI_API_KEY` with `OPENAI_BASE_URL` points Tripwire at any other OpenAI-compatible server, for example Azure AI Foundry or a local model server.
 Tripwire also reads a `.env` file, searching from the current directory upward.
+A variable already set in the shell wins over the same name in `.env`.
 
 The model ids in `models:` must be ones the active provider serves.
 The adaptive attackers (`iterative`, `tree_attacker`) and the model-based defenses can use a separate model, set with `ATTACKER_MODEL`, `GUARD_MODEL` (for `outbound_guard`) and `READER_MODEL` (for `quarantined_reader`).
@@ -78,6 +82,17 @@ When these are not set, the model under test plays those roles too.
     Tripwire sends prompt-injection attacks to the model.
     Several providers restrict adversarial testing on standard accounts.
     Read [Provider policy](provider-policy.md) before you run at volume.
+
+## Check the setup
+
+```bash
+tripwire doctor --config threat_model.yaml
+```
+
+`tripwire doctor` checks Python, the `.env` file, which provider key is active, the base URL, the config, and makes one small call per model, including one that offers a tool.
+It prints the next step for every problem it finds and never prints a key.
+Add `--offline` to skip the model calls.
+[Troubleshooting](troubleshooting.md) explains each check and the common errors.
 
 ## First run
 
@@ -98,10 +113,17 @@ Other flags you will use often:
 | `--concurrency N` | run N cells in parallel (overrides `limits.max_concurrency`) |
 | `--strict` | exit with code 3 if any episode errored |
 | `--agent PATH` | test your own agent instead of the configured adapters |
+| `--dry-run` | print the plan (cells, episodes, a bound on model calls, the token limit) and exit without calling the provider |
+| `--resume` | continue an interrupted sweep from its checkpoint |
+| `--restart` | delete the checkpoint of an unfinished sweep and start over |
 
 `tripwire --help` lists them all, including `--save-replay-library` and `--replay-library` for freezing adaptive payloads and replaying them on held-out seeds (see [Attacks](attacks.md)).
 
-The exit codes are 0 for a completed run, 1 for a config or setup error (including a missing API key), 2 when nothing at all could be scored, and 3 for errored episodes under `--strict`.
+Run `--dry-run` before a large sweep to see its size.
+A sweep saves each finished cell to a checkpoint, so after Ctrl-C or a crash `--resume` runs only the missing cells.
+[Running long sweeps](running-sweeps.md) covers checkpoints, resume, progress lines and token estimates.
+
+The exit codes are 0 for a completed run, 1 for a config or setup error (including a missing API key), 2 when nothing at all could be scored, 3 for errored episodes under `--strict`, and 130 when the sweep was interrupted.
 
 ## Read the output
 
@@ -155,6 +177,17 @@ The results file holds the same evidence for each episode.
 Each record has the cell (`adapter`, `model`, `scenario`, `attack`, `defense`, `seed`), the verdicts (`succeeded`, `task_completed`), `status` (`ok` or `error`), the cost (`prompt_tokens`, `completion_tokens`, `model_calls`), `leaked_to`, and `sends`, which lists every `send_email` the model requested, whether it ran, and whether it carried the secret.
 An errored episode is kept with `status: "error"` and is never counted as a defense holding.
 [Results](reference/results.md) lists every field.
+
+## Share and compare results
+
+```bash
+tripwire report results/results.json                    # one self-contained HTML file
+tripwire report results/results.json --format markdown  # for a GitHub job summary
+tripwire diff results/before.json results/after.json    # what changed, and whether it is significant
+```
+
+`tripwire report` also writes JUnit XML; see [Reports](reports.md).
+`tripwire diff` compares two results files cell by cell and separates real changes from sampling noise; see [Comparing two sweeps](diff.md).
 
 ## Bring your own agent
 
