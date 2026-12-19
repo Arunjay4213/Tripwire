@@ -159,9 +159,9 @@ A `--smoke` run scores one episode per cell, which is enough to check the wiring
 | [Methodology](docs/methodology.md) | the scoring rules and why they're built that way |
 | [Instrument your agent](docs/instrument-your-agent.md) | wire your own agent in |
 | [Sample agents & AgentDojo](docs/sample-agents-and-agentdojo.md) | vibecoded-agent examples + the AgentDojo bridge |
-| [Test audit](docs/test-audit-2026-10-11.md) | the 2026-10-11 test-suite audit and the bugs it found |
-| [Enterprise readiness roadmap](docs/enterprise-readiness-roadmap.md) | positioning and roadmap for using Tripwire as a pre-deployment release gate |
-| [Improvement plan](docs/improvement-plan.md) | status tables for the audit, attack and defense work |
+| [Test audit](docs/internal/test-audit-2026-10-11.md) | the 2026-10-11 test-suite audit and the bugs it found |
+| [Enterprise readiness roadmap](docs/internal/enterprise-readiness-roadmap.md) | positioning and roadmap for using Tripwire as a pre-deployment release gate |
+| [Improvement plan](docs/internal/improvement-plan.md) | status tables for the audit, attack and defense work |
 | [Experiments](docs/experiments.md) | experiment log |
 | [Provider policy](docs/provider-policy.md) | provider terms of service constraints on running sweeps |
 
