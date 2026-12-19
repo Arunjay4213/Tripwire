@@ -223,7 +223,7 @@ def main() -> None:
         description="Run a prompt-injection eval sweep against an agent.",
         epilog="Tip: run `tripwire init` first to create a starter config. "
                "Exit codes: 0 ok, 1 config/setup error, 2 nothing scored, "
-               "3 errored episodes under --strict.",
+               "3 errored episodes under --strict, 130 interrupted (see --resume).",
     )
     parser.add_argument("--config", required=True, help="Path to threat_model.yaml (see `tripwire init`)")
     parser.add_argument("--output", default="results/results.json", help="Output JSON path")
