@@ -1,4 +1,4 @@
-# The `openai_agents` adapter (OpenAI Agents SDK)
+# OpenAI Agents SDK adapter (`openai_agents`)
 
 The `openai_agents` adapter runs each episode as one agent of the [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) (PyPI `openai-agents`, import name `agents`).
 The SDK's own `Runner` drives the loop: it calls the model, runs the tools the model asked for, and calls the model again.
@@ -21,7 +21,7 @@ The adapter was tested with 0.20.0 (the full test suite), and its SDK tests also
 Without the extra, Tripwire still imports and the adapter can be listed in a config.
 A run then fails with an error that names the install command above, and the sweep keeps the episode as an error.
 
-## Config
+## Configure
 
 Add `openai_agents` to `adapters:` next to the others.
 

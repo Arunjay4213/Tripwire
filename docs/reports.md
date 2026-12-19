@@ -1,4 +1,4 @@
-# Reports you can share
+# Reports: `tripwire report`
 
 A sweep writes a results file (`results/results.json` by default) and prints tables to the terminal.
 `tripwire report` turns that results file into something you can send to other people or show in CI.
@@ -84,6 +84,7 @@ The details of each cell (counts, rate, interval, where the secret was sent, and
 
 `tripwire report` exits 0 even when test cases fail, because its job is to write the report.
 To fail a build on the results, let your CI read the JUnit file, or use `scripts/ci/check_asr_threshold.py`.
+To compare two runs instead of checking one, use [`tripwire diff`](diff.md).
 
 ```bash
 tripwire report results/results.json --format junit -o junit.xml --threshold 0.2

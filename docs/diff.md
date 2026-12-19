@@ -112,3 +112,4 @@ Code 3 is not used, because it already means "errored episodes under `--strict`"
 
 Commit `baseline.json` from a run you trust, and refresh it when a change is intended.
 To gate on an absolute ASR threshold instead of a change, use `scripts/ci/check_asr_threshold.py`.
+To turn one results file into a report to share, use [`tripwire report`](reports.md).

@@ -1,4 +1,4 @@
-# The `pydantic_ai` adapter
+# Pydantic AI adapter (`pydantic_ai`)
 
 The `pydantic_ai` adapter runs each episode as a single [Pydantic AI](https://ai.pydantic.dev/) `Agent`.
 Pydantic AI drives the loop: it sends the model requests, runs the tool calls through its tool manager, decides when the run is over, and enforces the turn budget with its own usage limits.

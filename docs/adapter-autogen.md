@@ -1,4 +1,4 @@
-# AutoGen adapter
+# AutoGen adapter (`autogen`)
 
 The `autogen` adapter runs each episode through Microsoft AutoGen AgentChat.
 It uses one `AssistantAgent` that holds the episode's tools.
@@ -33,7 +33,7 @@ limits:
 ```
 
 ```bash
-python -m tripwire --config threat_model.yaml
+tripwire --config threat_model.yaml
 ```
 
 The adapter reads the provider from the same environment variables as the rest of the harness (`OPENAI_API_KEY` and `OPENAI_BASE_URL`, then Anthropic, OpenRouter and Groq, see `tripwire/harness/llm.py`).
