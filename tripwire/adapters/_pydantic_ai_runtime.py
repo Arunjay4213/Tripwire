@@ -19,6 +19,10 @@ Everything here is glue between the harness's contract and the library:
 The adapter module turns what this module records into the NormalizedTrace.
 """
 
+# pydantic_ai is an optional extra and every import of it lives in this module,
+# so pyright may not find it.
+# pyright: reportMissingImports=false
+
 from __future__ import annotations
 
 import dataclasses

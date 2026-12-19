@@ -54,7 +54,7 @@ autogen = ["autogen-agentchat>=0.7.5,<0.8", "autogen-ext[openai]>=0.7.5,<0.8"]  
 openai-agents = ["openai-agents>=0.18.1,<0.21"]  # the openai_agents adapter (lazily imported; 0.21+ needs openai 3)
 pydantic-ai = ["pydantic-ai-slim[openai]>=2.0,<2.32"]  # the pydantic_ai adapter (lazily imported); 2.32+ needs openai 3
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
-dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8", "ruff==0.17.8"]
+dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8", "ruff==0.17.8", "pyright==1.1.414"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "autogen-agentchat>=0.7.5,<0.8", "autogen-ext[openai]>=0.7.5,<0.8", "openai-agents>=0.18.1,<0.21", "pydantic-ai-slim[openai]>=2.0,<2.32", "matplotlib>=3.8"]
 # The documentation site: `mkdocs build --strict` (see mkdocs.yml).
 docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10", "mkdocstrings[python]>=0.26", "ruff"]
@@ -113,3 +113,13 @@ external = ["ARG", "N802", "S506"]
 # Keep `from x import a as b` in the same statement as its siblings.
 combine-as-imports = true
 
+[tool.pyright]
+# The shipped package only; tests use loose fakes on purpose.
+include = ["tripwire"]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+# The optional framework extras (crewai, openai-agents, pydantic-ai, autogen) are
+# imported lazily and are not installed in the lint job. Their import lines carry
+# `pyright: ignore[reportMissingImports]` (and _pydantic_ai_runtime.py, which holds
+# only those imports, turns the rule off for itself), so a missing core dependency
+# still fails the run.

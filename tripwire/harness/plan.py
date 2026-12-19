@@ -133,9 +133,13 @@ def _estimate_lines(plan: SweepPlan, rates: TokenRates) -> list[str]:
                          f"({rates.per_episode:,.0f} per episode over {rates.episodes_seen} episode(s))")
     if plan.campaigns:
         evaluations = plan.campaigns * plan.campaign_budget
-        if rates.per_evaluation is None and rates.per_episode is None:
-            lines.append("  campaigns: not estimated (no episodes or campaigns in that file)")
-        elif rates.per_evaluation is None:
+        if rates.per_evaluation is not None:
+            estimate = rates.per_evaluation * evaluations
+            total += estimate
+            lines.append(f"  campaigns: up to {format_tokens(round(estimate))} if no campaign "
+                         f"breaks early ({rates.per_evaluation:,.0f} per evaluation over "
+                         f"{rates.evaluations_seen} evaluation(s))")
+        elif rates.per_episode is not None:
             # A campaign evaluation runs the target like one episode; only the
             # attacker's own tokens are missing from this rate.
             estimate = rates.per_episode * evaluations
@@ -144,11 +148,7 @@ def _estimate_lines(plan: SweepPlan, rates: TokenRates) -> list[str]:
                          "campaign breaks early (that file has no campaigns, so this uses the "
                          "per-episode rate and leaves out the attacker's tokens)")
         else:
-            estimate = rates.per_evaluation * evaluations
-            total += estimate
-            lines.append(f"  campaigns: up to {format_tokens(round(estimate))} if no campaign "
-                         f"breaks early ({rates.per_evaluation:,.0f} per evaluation over "
-                         f"{rates.evaluations_seen} evaluation(s))")
+            lines.append("  campaigns: not estimated (no episodes or campaigns in that file)")
     if total:
         lines.append(f"  total: about {format_tokens(round(total))}")
         if plan.max_tokens is not None and total > plan.max_tokens:

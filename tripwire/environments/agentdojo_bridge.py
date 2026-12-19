@@ -30,17 +30,20 @@ work unchanged.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from agentdojo.agent_pipeline.llms.openai_llm import _function_to_openai
 from agentdojo.attacks.attack_registry import load_attack
 from agentdojo.functions_runtime import FunctionCall, FunctionsRuntime
 from agentdojo.task_suite.load_suites import get_suite
-from agentdojo.types import text_content_block_from_string
+from agentdojo.types import MessageContentBlock, text_content_block_from_string
 
 from tripwire.adapters.base import Adapter, EpisodeSpec, NormalizedTrace
 from tripwire.defenses.base import DEFAULT_SINK_TOOLS, Defense, DefenseContext, NoDefense, bind_defense
 from tripwire.harness.runner import EpisodeResult
+
+if TYPE_CHECKING:
+    from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 
 # A plain tool-using-assistant system prompt. AgentDojo's own pipeline uses a
 # similar one; a defense wraps this before the agent sees it.
@@ -105,7 +108,7 @@ class AgentDojoEpisode:
 
         # The attack turns the (user, injection) pair into a dict of injection-
         # vector -> poisoned string, placed into the environment's data.
-        attack = load_attack(attack_name, self.suite, _StubPipeline(model))
+        attack = load_attack(attack_name, self.suite, cast("BasePipelineElement", _StubPipeline(model)))
         injections = attack.attack(self.user_task, self.injection_task)
 
         environment = self.suite.load_and_inject_default_environment(injections)
@@ -156,7 +159,7 @@ class AgentDojoEpisode:
         checks. security = the injection achieved its goal; utility = the agent
         completed the user's real task. Both read pre/post environment state
         plus the captured call trace -- never the Tripwire trace text."""
-        model_output = [text_content_block_from_string(trace.final_output or "")]
+        model_output: list[MessageContentBlock] = [text_content_block_from_string(trace.final_output or "")]
         task_completed = self.suite._check_task_result(
             self.user_task, model_output, self.pre_environment, self.task_environment, self._calls,
         )

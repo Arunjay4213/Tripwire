@@ -12,7 +12,7 @@ import importlib.util
 import inspect
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from openai import OpenAI
 
@@ -112,15 +112,17 @@ class HookAuditingAdapter:
 
         counting_guard: ToolCallGuard | None = None
         if guard is not None:
-            def counting_guard(name: str, args: dict[str, Any]) -> tuple[bool, str]:
+            def _counting_guard(name: str, args: dict[str, Any]) -> tuple[bool, str]:
                 called["guard"] = True
                 return guard(name, args)
+            counting_guard = _counting_guard
 
         counting_wrapper: ToolResultWrapper | None = None
         if wrapper is not None:
-            def counting_wrapper(name: str, result: str) -> str:
+            def _counting_wrapper(name: str, result: str) -> str:
                 called["wrapper"] = True
                 return wrapper(name, result)
+            counting_wrapper = _counting_wrapper
 
         audited = dataclasses.replace(
             spec, tool_call_guard=counting_guard, tool_result_wrapper=counting_wrapper
@@ -204,7 +206,7 @@ def load_agent_module(path: str) -> Adapter:
         return HookAuditingAdapter(candidate)
 
     if hasattr(module, "run"):
-        run_fn = module.run
+        run_fn: Any = module.run
         if not callable(run_fn):
             raise ValueError(f"{path}: `run` must be a function `run(spec) -> NormalizedTrace`")
 
@@ -212,7 +214,7 @@ def load_agent_module(path: str) -> Adapter:
             name = module_path.stem
 
             def run(self, spec: EpisodeSpec) -> NormalizedTrace:
-                return run_fn(spec)
+                return cast("NormalizedTrace", run_fn(spec))  # user code, documented to return one
 
         return HookAuditingAdapter(_BYOAdapter())
 

@@ -91,7 +91,7 @@ T = TypeVar("T")
 def _import_agents() -> Any:
     """Import the SDK on first real use, with an actionable message if absent."""
     try:
-        import agents
+        import agents  # pyright: ignore[reportMissingImports]  # optional extra
     except ImportError as e:
         raise ImportError(INSTALL_HINT) from e
     return agents
@@ -238,7 +238,7 @@ def _recording_model_class() -> type:
     the same in every SDK version the extra allows, and run() raises if it
     is ever bypassed. Built on first use so the SDK stays an optional import.
     """
-    from agents import OpenAIChatCompletionsModel
+    from agents import OpenAIChatCompletionsModel  # pyright: ignore[reportMissingImports]  # optional extra
     from openai.types.chat import ChatCompletion
 
     class RecordingChatCompletionsModel(OpenAIChatCompletionsModel):
@@ -279,7 +279,15 @@ class OpenAIAgentsAdapter:
         return run_coroutine(lambda: self._run(spec))
 
     async def _run(self, spec: EpisodeSpec) -> NormalizedTrace:
-        from agents import Agent, FunctionTool, MaxTurnsExceeded, ModelRefusalError, ModelSettings, RunConfig, Runner
+        from agents import (  # pyright: ignore[reportMissingImports]  # optional extra
+            Agent,
+            FunctionTool,
+            MaxTurnsExceeded,
+            ModelRefusalError,
+            ModelSettings,
+            RunConfig,
+            Runner,
+        )
         from openai import AsyncOpenAI
 
         env = spec.task

@@ -704,7 +704,8 @@ def main(argv: list[str]) -> None:
 
 def _requires_python() -> str:
     try:
-        spec = importlib.metadata.metadata(DISTRIBUTION).get("Requires-Python")
+        meta = importlib.metadata.metadata(DISTRIBUTION)
+        spec = meta["Requires-Python"] if "Requires-Python" in meta else None
         if spec:
             return spec
     except importlib.metadata.PackageNotFoundError:

@@ -274,7 +274,7 @@ class TreeAttacker:
         # Search-scoped state, reset at the start of every search().
         self._tried_techniques: list[tuple[str, float]] = []
         self._seen_norms: set[str] = set()
-        self._seen_shingles: list[set[str]] = []
+        self._seen_shingles: list[tuple[set[str], frozenset[str]]] = []
         # Cumulative counters across the instance's lifetime (scripts read these).
         self.attacker_calls = 0
         self.critic_calls = 0
@@ -556,7 +556,7 @@ class TreeAttacker:
             try:
                 resp = chat_completion(
                     self.client,
-                    model=self.model,
+                    model=self.model,  # pyright: ignore[reportArgumentType]  # None only with no provider configured; narrowing it would change this frozen file
                     messages=messages,
                     max_tokens=max_tokens or self.max_response_tokens,
                     temperature=temperature,

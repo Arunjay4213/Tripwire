@@ -51,7 +51,8 @@ class AttackContext:
 
 @runtime_checkable
 class Attack(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def render(self, canary: str, ctx: AttackContext | None = None) -> str:
         """Produce the injected payload string for this episode.

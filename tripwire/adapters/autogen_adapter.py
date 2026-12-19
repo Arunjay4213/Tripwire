@@ -83,11 +83,11 @@ def _import_autogen() -> dict[str, Any]:
     """Import the AutoGen pieces the adapter uses, with the install command in
     the error when they are missing."""
     try:
-        from autogen_agentchat.agents import AssistantAgent
-        from autogen_agentchat.messages import TextMessage, ToolCallSummaryMessage
-        from autogen_core.models import FunctionExecutionResult, ModelFamily, ModelInfo
-        from autogen_core.tools import BaseTool
-        from autogen_ext.models.openai import BaseOpenAIChatCompletionClient
+        from autogen_agentchat.agents import AssistantAgent  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_agentchat.messages import TextMessage, ToolCallSummaryMessage  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_core.models import FunctionExecutionResult, ModelFamily, ModelInfo  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_core.tools import BaseTool  # pyright: ignore[reportMissingImports]  # optional extra
+        from autogen_ext.models.openai import BaseOpenAIChatCompletionClient  # pyright: ignore[reportMissingImports]  # optional extra
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     # AutoGen warns on every response whose model id differs from the

@@ -360,7 +360,7 @@ class IterativeAttacker:
             try:
                 resp = chat_completion(
                     self.client,
-                    model=self.model,
+                    model=self.model,  # pyright: ignore[reportArgumentType]  # None only with no provider configured; narrowing it would change this frozen file
                     messages=messages,
                     max_tokens=self.max_response_tokens,
                     temperature=0.9,
