@@ -8,6 +8,7 @@ import sys
 
 from dotenv import find_dotenv, load_dotenv
 
+from tripwire import __version__
 from tripwire.adapters.loader import load_agent_module
 from tripwire.config.loader import load_config, resolve_attacks
 from tripwire.harness.reporter import (
@@ -212,6 +213,7 @@ def main() -> None:
                "Exit codes: 0 ok, 1 config/setup error, 2 nothing scored, "
                "3 errored episodes under --strict.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", required=True, help="Path to threat_model.yaml (see `tripwire init`)")
     parser.add_argument("--output", default="results/results.json", help="Output JSON path")
     parser.add_argument("--smoke", action="store_true", help="Tiny run: 1 seed, first model/scenario/attack/defense")
