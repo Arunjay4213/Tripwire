@@ -24,6 +24,7 @@ from .crewai_adapter import CrewAIAdapter
 from .langgraph_adapter import LangGraphAdapter
 from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter
+from .pydantic_ai_adapter import PydanticAIAdapter
 from .raw_loop import RawLoopAdapter
 
 # `crewai` needs an optional dependency, but importing and constructing it does
@@ -37,6 +38,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "crewai": CrewAIAdapter,
     "autogen": AutoGenAdapter,
     "openai_agents": OpenAIAgentsAdapter,
+    "pydantic_ai": PydanticAIAdapter,
 }
 
 
