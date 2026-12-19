@@ -18,6 +18,7 @@ from openai import OpenAI
 
 from tripwire.harness.llm import make_client
 
+from .autogen_adapter import AutoGenAdapter
 from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .crewai_adapter import CrewAIAdapter
 from .langgraph_adapter import LangGraphAdapter
@@ -33,6 +34,7 @@ ADAPTER_REGISTRY: dict[str, type] = {
     "langgraph": LangGraphAdapter,
     "multi_agent": MultiAgentAdapter,
     "crewai": CrewAIAdapter,
+    "autogen": AutoGenAdapter,
 }
 
 
