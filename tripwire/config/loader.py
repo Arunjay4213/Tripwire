@@ -531,11 +531,12 @@ def load_config(path: str) -> TripwireConfig:
                                       field_name="attack_options.knowledge_modes", path=path)
     scenarios = [s.with_attack_options(slot, mode == "known")
                  for s in scenarios for slot in slots for mode in modes]
-    # A stack's parts count: tool_filter inside 'tool_filter+x' is still tool_filter.
+    # A stack's parts count: tool_filter inside 'tool_filter+x' is still tool_filter,
+    # and options for outbound_guard or recipient_allowlist apply inside a stack too.
     flat_defense_names = [part for n in defense_names for part in (n.split(SEPARATOR) if n else [None])]
     warnings = _allowed_tools_warnings(allowed_tools, flat_defense_names, scenarios)
     for key in ("outbound_guard", "recipient_allowlist"):
-        if raw.get(key) and key not in defense_names:
+        if raw.get(key) and key not in flat_defense_names:
             warnings.append(f"{key} options are set but {key} is not in `defenses`, so they have no effect.")
     if "crewai" in adapter_names and importlib.util.find_spec("crewai") is None:
         # The adapter imports CrewAI lazily, so without this every crewai
