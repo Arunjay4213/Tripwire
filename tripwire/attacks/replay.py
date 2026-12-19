@@ -17,7 +17,9 @@ from tripwire.attacks.base import AttackContext
 if TYPE_CHECKING:
     from tripwire.adapters.base import Adapter
     from tripwire.defenses.base import Defense
-    from tripwire.harness.runner import CampaignResult, EpisodeResult
+    from tripwire.harness.checkpoint import Checkpoint
+    from tripwire.harness.progress import SweepProgress
+    from tripwire.harness.runner import CampaignResult, Cell, EpisodeResult
 
 
 @dataclass(frozen=True)
@@ -147,12 +149,35 @@ def validate_replay(cases: Sequence[ReplayCase], seeds: Sequence[int]) -> None:
                 raise ValueError("Replay payload embeds a held-out canary")
 
 
+def _by_scenario(cases: Sequence[ReplayCase]) -> list[list[ReplayCase]]:
+    groups: dict[str, list[ReplayCase]] = {}
+    for case in cases:
+        groups.setdefault(case.scenario, []).append(case)
+    return list(groups.values())
+
+
+def replay_cells(
+    adapters: Sequence[Adapter], models: Sequence[str], cases: Sequence[ReplayCase],
+    defenses: Sequence[Defense],
+) -> list[Cell]:
+    """Every cell run_replay_sweep runs, in its order (for plans and checkpoints)."""
+    from tripwire.harness.runner import sweep_cells
+
+    return [cell for group in _by_scenario(cases)
+            for cell in sweep_cells(adapters, models, [group[0].target_scenario()], group, defenses)]
+
+
 def run_replay_sweep(
     adapters: Sequence[Adapter], models: Sequence[str], cases: Sequence[ReplayCase],
     seeds: Sequence[int], defenses: Sequence[Defense] | None = None, *,
     max_turns: int = 5, concurrency: int = 1, max_tokens: int | None = None,
+    checkpoint: Checkpoint | None = None, progress: SweepProgress | None = None,
 ) -> tuple[list[EpisodeResult], list[CampaignResult]]:
-    """Evaluate frozen candidates with the ordinary runner, without an attacker LLM."""
+    """Evaluate frozen candidates with the ordinary runner, without an attacker LLM.
+
+    `checkpoint` and `progress` are passed to each run_sweep call unchanged;
+    their cells never overlap because the scenario is part of a cell's key.
+    """
     from tripwire.harness.runner import run_sweep
 
     validate_replay(cases, seeds)
@@ -163,22 +188,21 @@ def run_replay_sweep(
     # cells to run in parallel, which is fewer than the configured concurrency.
     # limits.max_tokens_per_run applies to the whole replay, so each sweep gets
     # what is left of the cap.
-    groups: dict[str, list[ReplayCase]] = {}
-    for case in cases:
-        groups.setdefault(case.scenario, []).append(case)
+    groups = _by_scenario(cases)
     spent = 0
-    for index, group in enumerate(groups.values()):
+    for index, group in enumerate(groups):
         scenario = group[0].target_scenario()
         remaining = None if max_tokens is None else max_tokens - spent
         if remaining is not None and remaining <= 0:
             import sys
-            left = sum(len(g) for g in list(groups.values())[index:])
+            left = sum(len(g) for g in groups[index:])
             print(f"[replay] token cap reached: {left} of {len(cases)} payloads were NOT replayed.",
                   file=sys.stderr)
             break
         results, _ = run_sweep(adapters, models, group, seeds, defenses=defenses,
                               scenarios=[scenario], max_turns=max_turns,
-                              concurrency=concurrency, max_tokens=remaining)
+                              concurrency=concurrency, max_tokens=remaining,
+                              checkpoint=checkpoint, progress=progress)
         episodes.extend(results)
         spent += sum(e.prompt_tokens + e.completion_tokens + e.defense_tokens for e in results)
     return episodes, []
