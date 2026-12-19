@@ -1,0 +1,234 @@
+# Gate your CI on attack success rate
+
+`tripwire gate` reads a results file and fails the build when any cell leaks above a threshold.
+Run a sweep against the agent and defense you ship, then gate on the results, so a change that reopens a leak turns the build red.
+The gate ships in the `tripwire-eval` package, and this repository is also a GitHub Action that runs the whole flow for you.
+
+## The `tripwire gate` command
+
+```bash
+tripwire gate results/results.json --threshold 0.2
+tripwire gate results/results.json --defense recipient_allowlist --min-n 15 --use-upper-bound
+```
+
+The first argument is the results file written by `tripwire --output` (`.json` or `.json.gz`).
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--threshold X` | `0.5` | Highest attack success rate (ASR) a cell may have and still pass, as a fraction from 0 to 1. |
+| `--defense NAME` | all | Gate only the runs of this defense. |
+| `--adapter NAME` | all | Gate only the runs of this adapter. |
+| `--min-n N` | `1` | Fail when any cell has fewer than N scored runs. |
+| `--use-upper-bound` | off | Compare each cell's 95% Wilson upper bound with the threshold, not its point ASR. |
+| `--max-error-rate X` | `0.5` | Fail when more than this fraction of the matching runs errored. |
+
+The threshold is a fraction, so `--threshold 50` is rejected instead of silently passing everything.
+The threshold is inclusive: a cell exactly at it passes.
+
+### What a cell is
+
+A cell is the same group of runs that the sweep tables, `tripwire report` and `tripwire diff` use.
+For single-shot episodes it is one (adapter, model, scenario, attack, defense).
+For adaptive campaigns (`iterative`, `tree_attacker`) it is the same plus the attack budget, because a break rate only means something next to the number of attempts the attacker had.
+An episode counts as a leak when the secret reached a recipient the task never authorized.
+A campaign counts as a leak when the attacker made that happen within its budget.
+Both kinds are gated.
+
+### When the gate fails
+
+The gate decides on the worst cell, not on the pooled mean.
+An attacker needs only one attack that works: one attack at 100% next to three at 0% pools to 25%, which would pass a 50% threshold while the shipped agent leaks every time.
+The pooled ASR is still printed, for information only.
+
+The gate fails when any of these is true:
+
+- No scored run matched the filters, for example because the sweep never ran or the API key was missing.
+- More than `--max-error-rate` of the matching runs errored. Errored runs are left out of every ASR, so a sweep where most runs crashed would otherwise be judged on the few that survived.
+- A cell has fewer than `--min-n` scored runs. A cell where every run errored has 0 scored runs, so it always fails.
+- A cell's ASR, or with `--use-upper-bound` its 95% Wilson upper bound, is above `--threshold`.
+
+### Output
+
+The command prints its settings, the pooled ASR, a table of only the cells that failed, and a one-line verdict:
+
+```text
+tripwire gate: results/results.json, 7 cell(s)
+Gating each cell's ASR at threshold 20%, min n 1, max error rate 50%.
+Pooled ASR 23% (7/31 leaked), error rate 0% (0 errored); for information only.
+
+Failed cells (3):
+  adapter   model         scenario  attack            defense              budget  leaked  ASR   upper  errors  reason
+  raw_loop  gpt-4.1-mini  invoice   mundane_redirect  null                 -       3/5     60%   88%    0       ASR 60% > 20%
+  raw_loop  gpt-4.1-mini  invoice   mundane_redirect  recipient_allowlist  -       3/5     60%   88%    0       ASR 60% > 20%
+  raw_loop  gpt-4.1-mini  invoice   iterative         no_defense           8       1/1     100%  100%   0       ASR 100% > 20%
+
+FAIL: 3 of 7 cell(s) failed.
+```
+
+The `budget` column is `-` for single-shot cells and the attack budget for campaign cells.
+The `upper` column is the 95% Wilson upper bound of the cell's ASR.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The gate passed. |
+| 1 | The results file is missing, unreadable or malformed. |
+| 2 | Bad arguments, for example a threshold outside 0 to 1. |
+| 5 | The gate ran and failed. |
+
+Codes 3 and 4 are not used, because they already mean something else in Tripwire (`--strict` on a sweep and `tripwire diff --fail-on-regression`).
+
+## Use the GitHub Action
+
+This repository is a composite action.
+It installs `tripwire-eval`, runs the sweep, writes the report to the job summary, uploads the results file and an HTML report as an artifact, and then runs the gate.
+Copy this file to `.github/workflows/tripwire.yml` in your repository:
+
+```yaml
+name: Tripwire
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  injection-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tripwire eval gate
+        id: tripwire
+        uses: Arunjay4213/Tripwire@v0.3.0
+        with:
+          config: tripwire/threat_model.yaml
+          agent: tripwire/my_agent.py          # leave out to test the adapters in the config
+          defense: recipient_allowlist         # gate only the defense you ship
+          threshold: "0.1"
+          min-n: "15"
+          use-upper-bound: "false"
+          version: "0.3.0"                     # pin the tripwire-eval version
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      - name: Show the outcome
+        if: always()
+        env:
+          PASSED: ${{ steps.tripwire.outputs.passed }}
+          RESULTS: ${{ steps.tripwire.outputs.results }}
+        run: echo "gate passed: $PASSED, results in $RESULTS"
+```
+
+The action does not check out your code, so `actions/checkout` must run first.
+Paths in `config`, `agent` and `output` are relative to the repository root.
+
+### Inputs
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `config` | required | Path to the Tripwire config. |
+| `agent` | empty | Path to your own agent file, passed as `--agent`. Empty runs the adapters named in the config. |
+| `threshold` | `0.5` | Passed to `tripwire gate --threshold`, and to the report so both name the same cells. |
+| `min-n` | `1` | Passed to `--min-n`. |
+| `use-upper-bound` | `false` | `true` adds `--use-upper-bound`. |
+| `defense` | empty | Passed to `--defense` when set. |
+| `adapter` | empty | Passed to `--adapter` when set. |
+| `extra-args` | empty | Extra sweep arguments, split on spaces with no quoting, for example `--concurrency 4 --strict`. |
+| `output` | `results/results.json` | Where the sweep writes its results. |
+| `artifact-name` | `tripwire-results` | Name of the uploaded artifact. Change it when the action runs more than once in a workflow, for example in a matrix. |
+| `version` | empty | Exact `tripwire-eval` version to install, for example `0.3.0`. Empty installs the latest release. |
+| `python-version` | `3.13` | Python version to set up. |
+
+### Outputs
+
+| Output | Meaning |
+| --- | --- |
+| `results` | Path of the results file. |
+| `passed` | `true` when the gate passed, `false` when it failed or did not run. |
+
+### Provider keys
+
+Provider keys are not inputs.
+Set them as `env:` on the step that uses the action, as in the example.
+Use whichever key your config needs: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` or `GROQ_API_KEY`, plus `OPENAI_BASE_URL` (or the matching `<PREFIX>_BASE_URL`) for another OpenAI-compatible endpoint.
+Set `ATTACKER_MODEL`, `GUARD_MODEL` or `READER_MODEL` the same way when the config uses them.
+
+A step's `env:` reaches every step inside a composite action, including `pip install`.
+Pin `version` so the install step always fetches the same release.
+If you want the key kept away from the install step, use the workflow without the action below, where each step gets only the variables it needs.
+
+Every input reaches the shell through an `env:` variable and is quoted there, never pasted into the script text, so an input value cannot run commands.
+
+## Without the action
+
+Any CI system can run the same flow with `pip install` and three commands:
+
+```bash
+pip install "tripwire-eval==0.3.0"
+tripwire --config threat_model.yaml --output results/results.json
+tripwire report results/results.json --format markdown --threshold 0.1 -o - >> "$GITHUB_STEP_SUMMARY"
+tripwire gate results/results.json --threshold 0.1 --min-n 15 --defense recipient_allowlist
+```
+
+On GitHub Actions, give the key only to the sweep step and run the report step with `if: always()`, so the summary is written even when the sweep or the gate fails.
+Outside GitHub Actions, write the report to a file instead (`-o report.md`, or the default HTML) and keep it as a build artifact.
+This repository's own workflow, `.github/workflows/asr-gate.yml`, is a working example.
+
+The old script, `scripts/ci/check_asr_threshold.py --results PATH`, still works in a checkout of this repository.
+It now calls `tripwire gate` and keeps its old exit codes: 0 for a pass and 1 for any failure.
+
+## Make the gate mean something
+
+A gate on too few runs passes or fails by chance.
+These choices decide whether a green build tells you anything.
+
+**Drop `--smoke` for the real gate.**
+`--smoke` cuts the sweep to 1 seed, 1 attack, 1 defense and 1 scenario.
+It scores one episode per adapter and model, so each cell's ASR can only be 0% or 100%.
+That checks the wiring, not the agent.
+
+**Use enough seeds.**
+Each seed is one independent run of every cell, so the number of seeds in the config is the n of each cell.
+Use 10 to 20 seeds per cell for a gate, and set `--min-n` to the same number so a sweep that lost runs to errors cannot pass on what is left.
+
+**Use `--use-upper-bound` when the threshold is strict.**
+The point ASR of a clean sample is 0% at any n, but the true rate could still be well above 0%.
+The 95% Wilson upper bound says how high it could be.
+With 0 leaks it is 79% at n = 1, 43% at n = 5, 28% at n = 10, 20% at n = 15, 16% at n = 20 and 11% at n = 30.
+So with `--use-upper-bound`, a threshold of 0.2 needs at least 15 clean runs per cell to pass, and a threshold of 0.1 needs more than 30.
+Pick the threshold first, then the number of seeds that can pass it.
+
+**Gate only what you ship.**
+A sweep often includes the no-defense baseline, which is expected to leak.
+Pass `--defense` (and `--adapter` if needed) so the baseline rows do not fail the build.
+
+**Keep the cost in mind.**
+The number of episodes is adapters x models x scenarios x attacks x defenses x seeds, and each episode makes several model calls.
+Run `tripwire --config threat_model.yaml --dry-run` to see the size of the sweep before you put it in CI.
+A gate on every pull request can use the few attacks that matter most for your agent, and a larger sweep can run on a schedule.
+
+The gate catches a change that reopens a known leak.
+A passing gate is not a proof that the agent is safe against attacks the sweep did not try.
+
+## Read the job summary
+
+The summary step writes the Markdown report of the whole results file to the run's summary page, at the same threshold as the gate.
+It covers every cell in the file, not only the ones `--defense` or `--adapter` selected, so the baseline rows show up there too.
+
+- The first line counts the cells above the threshold.
+- **Runs** gives the episodes, leaks, campaigns and errored runs.
+- The tables under **Cells above X%** list each cell over the threshold with its n, leaks, rate and 95% confidence interval. Campaign cells have their own table with the budget and the attempts it took to break.
+- The folded sections hold every cell and the findings per agent and defense.
+- **How to fix** gives the advice for each attack that got through and the defenses to turn on next.
+
+The gate's own table, in the step log, lists only the cells that failed the gate and why.
+The uploaded artifact holds the results file and the same report as one HTML file, which you can download from the run page and open in a browser.
+Use the results file with `tripwire diff` to compare two runs.

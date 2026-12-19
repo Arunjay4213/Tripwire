@@ -20,6 +20,7 @@ import os
 import pytest
 
 import tripwire.__main__ as cli
+from tripwire.commands.init import STARTER_CONFIG
 
 pytestmark = pytest.mark.live
 
@@ -32,7 +33,7 @@ def test_smoke_sweep_scores_one_episode_against_the_live_provider(
         # The starter config names Anthropic's default model; a provider that
         # serves a different id says so through MODEL (the same variable the
         # harness honours), so the test runs what the environment can run.
-        config = cli.STARTER_CONFIG
+        config = STARTER_CONFIG
         if os.environ.get("MODEL"):
             config = config.replace("  - claude-haiku-4-5", f"  - {os.environ['MODEL']}", 1)
         cfg_path = str(tmp_path / "threat_model.yaml")

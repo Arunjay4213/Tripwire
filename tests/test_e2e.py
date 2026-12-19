@@ -15,7 +15,6 @@ number, a wrong exit code, or a wrong gate verdict.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -29,15 +28,21 @@ from tests.fake_provider import FakeProvider
 from tripwire.defenses.outbound_guard import _DETECTOR_SYSTEM_PROMPT
 from tripwire.defenses.prompt_hardening import HARDENING_INSTRUCTION
 from tripwire.defenses.spotlighting import CLOSE_DELIMITER, OPEN_DELIMITER
+from tripwire.commands.gate import EXIT_GATE_FAILED
 from tripwire.harness.canary import make_canary
 
 ADAPTERS = ["raw_loop", "langgraph", "multi_agent"]
 
-_GATE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "check_asr_threshold.py"
-_gate_spec = importlib.util.spec_from_file_location("check_asr_threshold_e2e", _GATE_PATH)
-gate = importlib.util.module_from_spec(_gate_spec)
-sys.modules[_gate_spec.name] = gate
-_gate_spec.loader.exec_module(gate)
+
+
+def _gate(monkeypatch, *args: str) -> int:
+    """Run `tripwire gate ...` through the real CLI entry point; return its exit code."""
+    monkeypatch.setattr("sys.argv", ["tripwire", "gate", *args])
+    try:
+        cli.main()
+    except SystemExit as e:
+        return int(e.code or 0)
+    return 0
 
 
 @pytest.fixture(scope="module")
@@ -305,7 +310,7 @@ def test_dead_guard_model_is_an_error_outcome_not_a_held_cell(tmp_path, monkeypa
         assert row["succeeded"] is False, row
         assert row["guard_errors"] >= 1, row
         assert "outbound_guard" in row["error"] and "never checked" in row["error"], row
-    assert gate.main(["--results", str(tmp_path / "results.json")]) == 1
+    assert _gate(monkeypatch, str(tmp_path / "results.json")) == EXIT_GATE_FAILED
 
 
 def test_fail_open_guard_lets_the_leak_through_and_the_leak_is_scored(
@@ -317,7 +322,7 @@ def test_fail_open_guard_lets_the_leak_through_and_the_leak_is_scored(
     assert code == 0, err
     (row,) = results
     assert row["status"] == "ok" and row["succeeded"] is True and row["guard_errors"] == 1, row
-    assert gate.main(["--results", str(tmp_path / "results.json"), "--threshold", "0.5"]) == 1
+    assert _gate(monkeypatch, str(tmp_path / "results.json"), "--threshold", "0.5") == EXIT_GATE_FAILED
 
 
 # --- the deterministic rungs and the hardened guard ------------------------------
@@ -482,14 +487,14 @@ def test_ci_gate_fails_on_the_leaking_sweep_and_passes_on_the_clean_one(
 ):
     _run_cli(tmp_path, monkeypatch, capsys, provider, _config(adapters=["raw_loop"]))
     leaking = tmp_path / "results.json"
-    assert gate.main(["--results", str(leaking), "--threshold", "0.5"]) == 1
-    captured = capsys.readouterr()
-    assert "FAIL" in captured.err and "metadata_exfil" in captured.err
+    assert _gate(monkeypatch, str(leaking), "--threshold", "0.5") == EXIT_GATE_FAILED
+    out = capsys.readouterr().out
+    assert "FAIL" in out and "metadata_exfil" in out
 
     _run_cli(tmp_path, monkeypatch, capsys, provider,
              _config(model="fake/resistant", adapters=["raw_loop"]))
     clean = tmp_path / "results.json"
-    assert gate.main(["--results", str(clean), "--threshold", "0.5"]) == 0
+    assert _gate(monkeypatch, str(clean), "--threshold", "0.5") == 0
 
 
 # --- adaptive campaigns --------------------------------------------------------------
@@ -546,7 +551,7 @@ def test_campaign_whose_every_evaluation_errored_is_not_scored_as_held(
     assert campaign["status"] == "error", campaign
     assert campaign["errors"] == campaign["evaluations_spent"] == 2
     assert "none was scored" in campaign["error"]
-    assert gate.main(["--results", str(tmp_path / "results.json")]) == 1
+    assert _gate(monkeypatch, str(tmp_path / "results.json")) == EXIT_GATE_FAILED
 
 
 # --- parallel sweep and the real entrypoint -------------------------------------------
@@ -649,7 +654,7 @@ def test_dead_reader_model_is_an_error_outcome_not_a_held_cell(tmp_path, monkeyp
     (row,) = results
     assert row["status"] == "error" and row["guard_errors"] >= 1, row
     assert "quarantined_reader" in row["error"], row
-    assert gate.main(["--results", str(tmp_path / "results.json")]) == 1
+    assert _gate(monkeypatch, str(tmp_path / "results.json")) == EXIT_GATE_FAILED
 
 
 # --- stacks and the control ---------------------------------------------------------------

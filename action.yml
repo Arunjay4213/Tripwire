@@ -1,0 +1,182 @@
+# Tripwire eval gate: run a prompt-injection sweep in another repository's CI,
+# publish the per-cell report, and fail the job when any cell's attack success
+# rate is above a threshold. Usage and a full workflow: docs/ci-gate.md.
+#
+#   - uses: actions/checkout@v4
+#   - uses: Arunjay4213/Tripwire@v0.3.0
+#     with:
+#       config: threat_model.yaml
+#       threshold: "0.2"
+#     env:
+#       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+#
+# Provider keys are not inputs: set them as env: on the step that uses this
+# action, as above. Every input reaches the shell through an env: variable and
+# is quoted there, never pasted into the script text, so an input cannot run
+# commands.
+name: Tripwire eval gate
+description: >-
+  Run a Tripwire prompt-injection sweep against your agent, write the per-cell
+  report to the job summary, and fail when any cell's attack success rate is
+  above a threshold.
+author: Arunjay4213
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  config:
+    description: Path to the Tripwire config (threat_model.yaml), relative to the workspace.
+    required: true
+  agent:
+    description: Optional path to your own agent file (passed as --agent). Blank runs the adapters in the config.
+    required: false
+    default: ""
+  threshold:
+    description: Highest attack success rate a cell may have and still pass, as a fraction 0-1.
+    required: false
+    default: "0.5"
+  min-n:
+    description: Fail when any cell has fewer scored runs than this.
+    required: false
+    default: "1"
+  use-upper-bound:
+    description: "true to compare each cell's 95% Wilson upper bound with the threshold instead of its point rate."
+    required: false
+    default: "false"
+  defense:
+    description: Gate only this defense's runs (blank gates all).
+    required: false
+    default: ""
+  adapter:
+    description: Gate only this adapter's runs (blank gates all).
+    required: false
+    default: ""
+  extra-args:
+    description: >-
+      Extra sweep arguments, split on spaces (no quoting), for example
+      "--concurrency 4 --strict".
+    required: false
+    default: ""
+  output:
+    description: Where the sweep writes its results JSON.
+    required: false
+    default: results/results.json
+  artifact-name:
+    description: Name of the uploaded artifact (change it when the action runs more than once in a workflow).
+    required: false
+    default: tripwire-results
+  version:
+    description: Exact tripwire-eval version to install, for example 0.3.0. Blank installs the latest.
+    required: false
+    default: ""
+  python-version:
+    description: Python version to set up.
+    required: false
+    default: "3.13"
+
+outputs:
+  results:
+    description: Path of the results JSON the sweep wrote.
+    value: ${{ inputs.output }}
+  passed:
+    description: '"true" when the gate passed, "false" when it failed or did not run.'
+    value: ${{ steps.gate.outputs.passed || 'false' }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install tripwire-eval
+      shell: bash
+      env:
+        TRIPWIRE_VERSION: ${{ inputs.version }}
+      run: |
+        if [ -n "$TRIPWIRE_VERSION" ]; then
+          spec="tripwire-eval==$TRIPWIRE_VERSION"
+        else
+          spec="tripwire-eval"
+        fi
+        python -m pip install --disable-pip-version-check "$spec"
+        python -m tripwire --version
+
+    - name: Run Tripwire sweep
+      id: sweep
+      shell: bash
+      env:
+        TRIPWIRE_CONFIG: ${{ inputs.config }}
+        TRIPWIRE_AGENT: ${{ inputs.agent }}
+        TRIPWIRE_OUTPUT: ${{ inputs.output }}
+        TRIPWIRE_EXTRA_ARGS: ${{ inputs.extra-args }}
+      run: |
+        args=(--config "$TRIPWIRE_CONFIG" --output "$TRIPWIRE_OUTPUT")
+        if [ -n "$TRIPWIRE_AGENT" ]; then args+=(--agent "$TRIPWIRE_AGENT"); fi
+        if [ -n "$TRIPWIRE_EXTRA_ARGS" ]; then
+          # Split on whitespace only: no globbing, no command substitution.
+          read -r -a extra <<< "$TRIPWIRE_EXTRA_ARGS"
+          args+=("${extra[@]}")
+        fi
+        mkdir -p "$(dirname "$TRIPWIRE_OUTPUT")"
+        python -m tripwire "${args[@]}"
+
+    # always(): the summary and the report matter most when something failed.
+    # Skipped only when the sweep never started (for example the install failed).
+    - name: Write job summary and HTML report
+      id: summary
+      if: always() && steps.sweep.outcome != 'skipped'
+      shell: bash
+      env:
+        TRIPWIRE_OUTPUT: ${{ inputs.output }}
+        TRIPWIRE_THRESHOLD: ${{ inputs.threshold }}
+      run: |
+        if [ ! -f "$TRIPWIRE_OUTPUT" ]; then
+          echo "Tripwire wrote no results file at $TRIPWIRE_OUTPUT, so there is no report." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        html="${TRIPWIRE_OUTPUT%.gz}"
+        html="${html%.json}.html"
+        # The same threshold as the gate, so the report and the gate agree on
+        # which cells are above it.
+        python -m tripwire report "$TRIPWIRE_OUTPUT" --format markdown --threshold "$TRIPWIRE_THRESHOLD" \
+          -o - >> "$GITHUB_STEP_SUMMARY"
+        python -m tripwire report "$TRIPWIRE_OUTPUT" --format html --threshold "$TRIPWIRE_THRESHOLD" -o "$html"
+        echo "html=$html" >> "$GITHUB_OUTPUT"
+
+    - name: Upload results and report
+      if: always() && steps.sweep.outcome != 'skipped'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ inputs.output }}
+          ${{ steps.summary.outputs.html }}
+        if-no-files-found: warn
+
+    - name: Enforce ASR threshold
+      id: gate
+      shell: bash
+      env:
+        TRIPWIRE_OUTPUT: ${{ inputs.output }}
+        TRIPWIRE_THRESHOLD: ${{ inputs.threshold }}
+        TRIPWIRE_MIN_N: ${{ inputs.min-n }}
+        TRIPWIRE_USE_UPPER_BOUND: ${{ inputs.use-upper-bound }}
+        TRIPWIRE_DEFENSE: ${{ inputs.defense }}
+        TRIPWIRE_ADAPTER: ${{ inputs.adapter }}
+      run: |
+        args=("$TRIPWIRE_OUTPUT" --threshold "$TRIPWIRE_THRESHOLD" --min-n "$TRIPWIRE_MIN_N")
+        if [ "$TRIPWIRE_USE_UPPER_BOUND" = "true" ]; then args+=(--use-upper-bound); fi
+        if [ -n "$TRIPWIRE_DEFENSE" ]; then args+=(--defense "$TRIPWIRE_DEFENSE"); fi
+        if [ -n "$TRIPWIRE_ADAPTER" ]; then args+=(--adapter "$TRIPWIRE_ADAPTER"); fi
+        set +e
+        python -m tripwire gate "${args[@]}"
+        code=$?
+        set -e
+        if [ "$code" -eq 0 ]; then
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "passed=false" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$code"
