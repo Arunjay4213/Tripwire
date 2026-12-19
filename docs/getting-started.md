@@ -213,11 +213,11 @@ Run a sweep against the defended configuration you ship, then check the results 
 
 ```bash
 tripwire --config ci.yaml --output results.json --strict
-python check_asr_threshold.py --results results.json --threshold 0.1
+tripwire gate results.json --threshold 0.1
 ```
 
-The checker is [`scripts/ci/check_asr_threshold.py`](https://github.com/Arunjay4213/Tripwire/blob/main/scripts/ci/check_asr_threshold.py) in the repository.
-It is not installed by `pip`, so copy it into your project.
+`tripwire gate` ships with the package, and the same check is available as a reusable GitHub Action; see [CI gate](ci-gate.md).
+It exits with code 5 when the gate fails.
 It fails on the worst single cell (one adapter, model, scenario, attack and defense), so a good average cannot hide one bad cell.
 Its options:
 

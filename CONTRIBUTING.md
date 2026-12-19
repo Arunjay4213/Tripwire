@@ -8,7 +8,7 @@ This is a small project; issues and pull requests are welcome.
 ```bash
 git clone https://github.com/Arunjay4213/Tripwire && cd Tripwire
 pip install -e ".[dev]"     # or: uv pip install -e ".[dev]"
-python -m pytest tests/ -q  # ~850 tests, offline, no API key, about 20 s
+python -m pytest tests/ -q  # ~1100 tests, offline, no API key, about 20 s
 ```
 
 The test suite needs no provider key and no internet access.

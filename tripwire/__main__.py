@@ -12,15 +12,9 @@ from dotenv import find_dotenv, load_dotenv
 from tripwire import __version__
 from tripwire.adapters.loader import load_agent_module
 from tripwire.config.loader import load_config, resolve_attacks
-from tripwire.harness.reporter import (
-    print_asr_table,
-    print_campaign_table,
-    print_security_report,
-    write_results,
-)
 from tripwire.harness.checkpoint import (
-    Checkpoint,
     CellState,
+    Checkpoint,
     CheckpointError,
     checkpoint_path,
     fingerprint_differences,
@@ -31,6 +25,12 @@ from tripwire.harness.checkpoint import (
 from tripwire.harness.llm import active_provider, has_provider_key, make_client, provider_key_names
 from tripwire.harness.plan import format_plan, plan_sweep, read_token_rates
 from tripwire.harness.progress import SweepProgress
+from tripwire.harness.reporter import (
+    print_asr_table,
+    print_campaign_table,
+    print_security_report,
+    write_results,
+)
 from tripwire.harness.runner import run_sweep, sweep_cells
 
 # Exit codes, so CI can tell "nothing was measured" apart from a bad config.

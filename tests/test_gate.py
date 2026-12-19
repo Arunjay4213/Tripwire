@@ -272,7 +272,8 @@ def test_gate_runs_as_a_subprocess(tmp_path):
 # --- the legacy script wrapper ----------------------------------------------------------
 
 def _load_script():
-    spec = importlib.util.spec_from_file_location("check_asr_threshold", ROOT / "scripts" / "ci" / "check_asr_threshold.py")
+    script = ROOT / "scripts" / "ci" / "check_asr_threshold.py"
+    spec = importlib.util.spec_from_file_location("check_asr_threshold", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

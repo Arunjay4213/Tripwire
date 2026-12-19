@@ -9,8 +9,7 @@ import pytest
 import yaml
 
 import tripwire.__main__ as cli
-from tripwire.commands.init import STARTER_CONFIG
-from tripwire.commands.init import main as _init_command
+from tripwire.commands.init import STARTER_CONFIG, main as _init_command
 from tripwire.harness.runner import CampaignResult, EpisodeResult
 
 

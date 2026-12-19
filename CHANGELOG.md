@@ -23,6 +23,7 @@ New commands to check the setup, plan, resume, report on and compare sweeps; thr
 - **Three new framework adapters**, each an optional extra imported lazily: `autogen` (AutoGen AgentChat, `tripwire-eval[autogen]`), `openai_agents` (OpenAI Agents SDK, `tripwire-eval[openai-agents]`, with the SDK's tracing upload turned off per run) and `pydantic_ai` (Pydantic AI, `tripwire-eval[pydantic-ai]`).
   Each records its trace from the provider responses and runs tools through the shared policy, so its traces and requests match `raw_loop`'s; see `docs/adapter-autogen.md`, `docs/adapter-openai-agents.md` and `docs/adapter-pydantic-ai.md`.
 - **`tripwire gate RESULTS.json`** and a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.3.0`), the packaged form of `scripts/ci/check_asr_threshold.py`; see `docs/ci-gate.md`.
+  `tripwire gate` exits 5 when the gate fails; `scripts/ci/check_asr_threshold.py` stays as a wrapper with its old exit codes.
 - **A documentation site** at https://arunjay4213.github.io/Tripwire/ (mkdocs, built strictly on every pull request and deployed from `main`), with getting started, a configuration reference, guides and a Python API reference.
   Internal working documents moved to `docs/internal/` and are not published.
 - `tripwire.harness.results_io.load_results` reads both results-file shapes (`.json` or `.json.gz`) back into dataclasses, and `tripwire.harness.aggregate` computes cells and findings without printing; `report` and `diff` use both.

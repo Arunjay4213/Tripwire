@@ -140,6 +140,21 @@ _TOP_LEVEL_KEYS = frozenset(
 )
 _OUTBOUND_GUARD_KEYS = frozenset({"fail_closed", "precheck", "recipient_context"})
 _RECIPIENT_ALLOWLIST_KEYS = frozenset({"allow", "from_user_message"})
+# Optional framework adapters besides crewai: adapter name -> (module it imports, pip extra).
+_OPTIONAL_ADAPTER_PACKAGES = {
+    "autogen": ("autogen_agentchat", "autogen"),
+    "openai_agents": ("agents", "openai-agents"),
+    "pydantic_ai": ("pydantic_ai", "pydantic-ai"),
+}
+
+
+def _missing_adapter_package_warning(adapter: str, extra: str) -> str:
+    return (
+        f"adapter '{adapter}' needs an optional package that is not installed, so every "
+        f"{adapter} episode will error. Install it with: pip install \"tripwire-eval[{extra}]\""
+    )
+
+
 _ATTACK_OPTIONS_KEYS = frozenset({"injection_slots", "knowledge_modes"})
 _LIMITS_KEYS = frozenset(
     {"max_tokens_per_run", "smoke", "campaign_budget", "max_turns", "max_concurrency"}
@@ -542,6 +557,9 @@ def load_config(path: str) -> TripwireConfig:
         # The adapter imports CrewAI lazily, so without this every crewai
         # episode would only fail once the sweep is running.
         warnings.append(CREWAI_MISSING_WARNING)
+    for adapter, (module, extra) in _OPTIONAL_ADAPTER_PACKAGES.items():
+        if adapter in adapter_names and importlib.util.find_spec(module) is None:
+            warnings.append(_missing_adapter_package_warning(adapter, extra))
 
     return TripwireConfig(
         models=models,

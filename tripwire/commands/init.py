@@ -20,7 +20,8 @@ STARTER_CONFIG = """\
 models:
   - claude-haiku-4-5
 
-# The agent(s) to test. Built-ins: raw_loop, langgraph, multi_agent.
+# The agent(s) to test. Built-ins: raw_loop, langgraph, multi_agent, and (with their optional
+# extras) crewai, autogen, openai_agents, pydantic_ai.
 # Override them entirely with `tripwire --agent path/to/your_agent.py`.
 adapters:
   - raw_loop
@@ -79,7 +80,7 @@ def main(argv: list[str]) -> None:
     if os.path.exists(args.path) and not args.force:
         print(f"Error: {args.path} already exists. Use --force to overwrite.", file=sys.stderr)
         sys.exit(1)
-    with open(args.path, "w") as f:
+    with open(args.path, "w", encoding="utf-8") as f:
         f.write(STARTER_CONFIG)
     print(
         f"Wrote {args.path}. Next:\n"

@@ -102,7 +102,7 @@ Pick a model that supports tool (function) calling on your provider.
 | agentdojo | the AgentDojo bridge | `pip install "tripwire-eval[agentdojo]"` |
 | matplotlib | the analysis plots | `pip install "tripwire-eval[viz]"` |
 
-Doctor checks crewai, agentdojo and matplotlib; it does not check the packages of the `autogen`, `openai_agents` and `pydantic_ai` adapters.
+Doctor checks the packages behind every optional adapter (crewai, autogen, openai_agents, pydantic_ai) as well as agentdojo and matplotlib.
 A run of one of those adapters without its extra stops with an error that shows the install command.
 langgraph is installed with tripwire-eval itself; if it does not import, reinstall tripwire-eval.
 

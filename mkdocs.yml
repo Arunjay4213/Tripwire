@@ -106,6 +106,7 @@ nav:
       - Running long sweeps: running-sweeps.md
       - Reports: reports.md
       - Comparing two sweeps: diff.md
+      - CI gate: ci-gate.md
       - Troubleshooting: troubleshooting.md
       - Attacks: attacks.md
       - Provider policy: provider-policy.md

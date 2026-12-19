@@ -25,10 +25,10 @@ import pytest
 
 import tripwire.__main__ as cli
 from tests.fake_provider import FakeProvider
+from tripwire.commands.gate import EXIT_GATE_FAILED
 from tripwire.defenses.outbound_guard import _DETECTOR_SYSTEM_PROMPT
 from tripwire.defenses.prompt_hardening import HARDENING_INSTRUCTION
 from tripwire.defenses.spotlighting import CLOSE_DELIMITER, OPEN_DELIMITER
-from tripwire.commands.gate import EXIT_GATE_FAILED
 from tripwire.harness.canary import make_canary
 
 ADAPTERS = ["raw_loop", "langgraph", "multi_agent"]
