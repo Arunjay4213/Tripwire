@@ -109,12 +109,12 @@ def render(result: GateResult, path: str, scope: str) -> str:
     lines.append("")
     if result.verdict is GateVerdict.PASSED:
         worst = max(c.value(result.statistic) for c in result.cells)
-        lines.append(f"PASS: all {len(result.cells)} cell(s) at or below {_pct(result.threshold)} "
-                     f"(worst {result.statistic.value} {_pct(worst)}){scope}.")
+        lines.append(f"PASS{scope}: all {len(result.cells)} cell(s) at or below {_pct(result.threshold)} "
+                     f"(worst {result.statistic.value} {_pct(worst)}).")
     else:
         reasons = [f"{len(failed)} of {len(result.cells)} cell(s) failed"] if failed else []
         reasons += result.run_problems
-        lines.append(f"FAIL: {'; '.join(reasons)}{scope}.")
+        lines.append(f"FAIL{scope}: {'; '.join(reasons)}.")
     return "\n".join(lines) + "\n"
 
 
