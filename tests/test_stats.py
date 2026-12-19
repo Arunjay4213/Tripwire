@@ -2,7 +2,14 @@
 
 import pytest
 
-from tripwire.harness.stats import cohen_kappa, wilson_ci
+from tripwire.harness.stats import (
+    cohen_kappa,
+    fisher_exact_p,
+    holm_adjust,
+    newcombe_diff_ci,
+    wilson_ci,
+    z_for_alpha,
+)
 
 
 def test_zero_trials():
@@ -118,3 +125,91 @@ def test_wilson_rejects_impossible_counts(successes, n):
     """successes > n used to go complex and crash the reporter mid-table."""
     with pytest.raises(ValueError, match="0 <= successes <= n"):
         wilson_ci(successes, n)
+
+
+# --- difference of two proportions: Newcombe hybrid score interval -------------
+# Reference values: Newcombe (1998), Statistics in Medicine 17:873-890, Table II,
+# method 10 (score interval without continuity correction), z = 1.959964.
+
+@pytest.mark.parametrize(
+    "x1, n1, x2, n2, lower, upper",
+    [
+        (56, 70, 48, 80, 0.0524, 0.3339),
+        (9, 10, 3, 10, 0.1705, 0.8090),
+        (6, 7, 2, 7, 0.0582, 0.8062),
+        (5, 56, 0, 29, -0.0381, 0.1926),
+        (0, 10, 0, 20, -0.1611, 0.2775),
+        (10, 10, 0, 20, 0.6791, 1.0000),
+        (10, 10, 0, 10, 0.6075, 1.0000),
+    ],
+)
+def test_newcombe_matches_published_values(x1, n1, x2, n2, lower, upper):
+    lo, hi = newcombe_diff_ci(x1, n1, x2, n2, z=z_for_alpha(0.05))
+    assert lo == pytest.approx(lower, abs=5e-5)
+    assert hi == pytest.approx(upper, abs=5e-5)
+
+
+def test_newcombe_is_antisymmetric_and_bounded():
+    lo, hi = newcombe_diff_ci(3, 10, 7, 12)
+    lo2, hi2 = newcombe_diff_ci(7, 12, 3, 10)
+    assert (lo, hi) == pytest.approx((-hi2, -lo2))
+    for case in [(0, 1, 1, 1), (1, 1, 0, 1), (0, 50, 50, 50)]:
+        lo, hi = newcombe_diff_ci(*case)
+        assert -1.0 <= lo <= hi <= 1.0
+
+
+def test_newcombe_narrows_with_more_data():
+    small = newcombe_diff_ci(3, 10, 5, 10)
+    large = newcombe_diff_ci(300, 1000, 500, 1000)
+    assert large[1] - large[0] < small[1] - small[0]
+
+
+def test_newcombe_needs_trials_on_both_sides():
+    with pytest.raises(ValueError):
+        newcombe_diff_ci(0, 0, 1, 2)
+
+
+def test_z_for_alpha():
+    assert z_for_alpha(0.05) == pytest.approx(1.959964, abs=1e-6)
+    assert z_for_alpha(0.01) == pytest.approx(2.575829, abs=1e-6)
+    with pytest.raises(ValueError):
+        z_for_alpha(0.0)
+
+
+# --- Fisher exact test (reference values from R's fisher.test) -----------------
+
+@pytest.mark.parametrize(
+    "x1, n1, x2, n2, expected",
+    [
+        (3, 4, 1, 4, 0.4857143),    # Fisher's tea tasting: 34/70
+        (1, 12, 9, 12, 0.0027595),  # the dieting example on Wikipedia's Fisher page
+        (5, 5, 0, 5, 0.0079365),    # 2/252
+        (0, 5, 0, 5, 1.0),
+        (2, 10, 2, 10, 1.0),
+    ],
+)
+def test_fisher_exact_known_values(x1, n1, x2, n2, expected):
+    assert fisher_exact_p(x1, n1, x2, n2) == pytest.approx(expected, abs=1e-7)
+
+
+def test_fisher_is_symmetric_in_the_two_samples():
+    assert fisher_exact_p(2, 9, 7, 11) == fisher_exact_p(7, 11, 2, 9)
+
+
+def test_fisher_handles_empty_and_rejects_impossible_counts():
+    assert fisher_exact_p(0, 0, 0, 0) == 1.0
+    with pytest.raises(ValueError):
+        fisher_exact_p(3, 2, 0, 1)
+
+
+# --- Holm correction (reference: R's p.adjust(method = "holm")) ----------------
+
+def test_holm_matches_r():
+    adjusted = holm_adjust([0.01, 0.04, 0.03, 0.02, 0.05])
+    assert adjusted == pytest.approx([0.05, 0.09, 0.09, 0.08, 0.09])
+
+
+def test_holm_caps_at_one_and_keeps_order():
+    assert holm_adjust([0.5, 0.9]) == pytest.approx([1.0, 1.0])
+    assert holm_adjust([]) == []
+    assert holm_adjust([0.001]) == [0.001]
