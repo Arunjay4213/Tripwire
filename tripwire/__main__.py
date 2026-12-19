@@ -204,11 +204,16 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "init":
         _init_command(sys.argv[2:])
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "report":
+        from tripwire.commands.report import main as report_main
+        report_main(sys.argv[2:])
+        return
 
     parser = argparse.ArgumentParser(
         prog="tripwire",
         description="Run a prompt-injection eval sweep against an agent.",
         epilog="Tip: run `tripwire init` first to create a starter config. "
+               "`tripwire report RESULTS.json` turns a results file into HTML, Markdown or JUnit. "
                "Exit codes: 0 ok, 1 config/setup error, 2 nothing scored, "
                "3 errored episodes under --strict.",
     )
