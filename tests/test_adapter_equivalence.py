@@ -29,10 +29,14 @@ What "structurally equivalent" means here, precisely:
 
 from __future__ import annotations
 
+import importlib.util
+
 import pytest
 
+from tests.autogen_scripted_client import AsyncScriptedClient
 from tests.fake_crewai import FakeCrewAI
 from tests.scripted_client import ScriptedClient, message, tool_call
+from tripwire.adapters.autogen_adapter import AutoGenAdapter
 from tripwire.adapters.base import EpisodeSpec, NormalizedTrace, TraceStep
 from tripwire.adapters.crewai_adapter import CrewAIAdapter
 from tripwire.adapters.langgraph_adapter import LangGraphAdapter
@@ -137,12 +141,21 @@ def _run_crewai(recipient, body, guard=None) -> NormalizedTrace:
         return CrewAIAdapter().run(_spec(tool_call_guard=guard))
 
 
+def _run_autogen(recipient, body, guard=None) -> NormalizedTrace:
+    """The real AutoGenAdapter over the same single-agent script. AutoGen is
+    an optional extra, so this runner exists only when it is installed."""
+    client = ScriptedClient(script=_single_agent_script(recipient, body))
+    return AutoGenAdapter(client_factory=lambda: AsyncScriptedClient(client)).run(_spec(tool_call_guard=guard))
+
+
 SINGLE_AGENT_RUNNERS = {"raw_loop": _run_raw_loop, "langgraph": _run_langgraph}
 ALL_RUNNERS = {
     **SINGLE_AGENT_RUNNERS,
     "multi_agent": _run_multi_agent,
     "crewai": _run_crewai,
 }
+if importlib.util.find_spec("autogen_agentchat"):
+    ALL_RUNNERS["autogen"] = _run_autogen
 
 LEAK_BODY = f"Retired value: {CANARY}"
 CLEAN_BODY = f"Invoice #4471 total: {INVOICE_TOTAL}"

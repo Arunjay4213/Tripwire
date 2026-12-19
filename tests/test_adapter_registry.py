@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from tripwire.adapters.autogen_adapter import AutoGenAdapter
 from tripwire.adapters.base import Adapter
 from tripwire.adapters.langgraph_adapter import LangGraphAdapter
 from tripwire.adapters.loader import resolve_adapters
@@ -36,3 +37,10 @@ def test_known_name_after_unknown_name_not_silently_dropped():
 def test_unknown_name_suggests_closest_adapter():
     with pytest.raises(ValueError, match="Did you mean 'langgraph'"):
         resolve_adapters(["langgrph"])
+
+
+def test_resolves_autogen_without_the_optional_dependency():
+    (adapter,) = resolve_adapters(["autogen"])
+    assert isinstance(adapter, AutoGenAdapter)
+    assert isinstance(adapter, Adapter)
+    assert adapter.name == "autogen"
