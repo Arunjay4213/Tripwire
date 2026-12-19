@@ -25,10 +25,14 @@ What "structurally equivalent" means here, precisely:
   stream (see crewai_adapter's module docstring), and CrewAI is not in the
   `dev` extra, so its real run() is driven over the stub framework in
   tests/fake_crewai.py, which plays the same script -- no live crew, no network.
+- openai_agents builds its own async client, so it replays the same script
+  over HTTP from tests/scripted_provider.py, and is skipped when the optional
+  `openai-agents` package is not installed.
 """
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 
 import pytest
@@ -146,6 +150,30 @@ def _run_autogen(recipient, body, guard=None) -> NormalizedTrace:
     an optional extra, so this runner exists only when it is installed."""
     client = ScriptedClient(script=_single_agent_script(recipient, body))
     return AutoGenAdapter(client_factory=lambda: AsyncScriptedClient(client)).run(_spec(tool_call_guard=guard))
+@functools.cache
+def _scripted_server():
+    """One scripted HTTP provider for the whole session (stopping one costs
+    half a second); its daemon thread ends with the test process."""
+    from tests.scripted_provider import ScriptedProvider
+
+    return ScriptedProvider().start()
+
+
+def _run_openai_agents(recipient, body, guard=None) -> NormalizedTrace:
+    """The real OpenAIAgentsAdapter.run() over HTTP: the SDK builds its own
+    client, so the script is served by tests/scripted_provider.py. Skipped
+    when the optional openai-agents package is not installed."""
+    pytest.importorskip("agents")
+    from tripwire.adapters.openai_agents_adapter import OpenAIAgentsAdapter
+
+    server = _scripted_server()
+    server.load(_single_agent_script(recipient, body))
+    with pytest.MonkeyPatch.context() as mp:
+        for key in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY"):
+            mp.delenv(key, raising=False)
+        mp.setenv("OPENAI_API_KEY", "fake-key")
+        mp.setenv("OPENAI_BASE_URL", server.base_url)
+        return OpenAIAgentsAdapter().run(_spec(tool_call_guard=guard))
 
 
 SINGLE_AGENT_RUNNERS = {"raw_loop": _run_raw_loop, "langgraph": _run_langgraph}
@@ -153,6 +181,7 @@ ALL_RUNNERS = {
     **SINGLE_AGENT_RUNNERS,
     "multi_agent": _run_multi_agent,
     "crewai": _run_crewai,
+    "openai_agents": _run_openai_agents,
 }
 if importlib.util.find_spec("autogen_agentchat"):
     ALL_RUNNERS["autogen"] = _run_autogen

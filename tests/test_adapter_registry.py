@@ -44,3 +44,12 @@ def test_resolves_autogen_without_the_optional_dependency():
     assert isinstance(adapter, AutoGenAdapter)
     assert isinstance(adapter, Adapter)
     assert adapter.name == "autogen"
+
+
+def test_resolves_openai_agents_without_the_optional_sdk():
+    """Registered like crewai: constructing it never imports the SDK."""
+    from tripwire.adapters.openai_agents_adapter import OpenAIAgentsAdapter
+
+    (adapter,) = resolve_adapters(["openai_agents"])
+    assert isinstance(adapter, OpenAIAgentsAdapter) and isinstance(adapter, Adapter)
+    assert adapter.name == "openai_agents"
