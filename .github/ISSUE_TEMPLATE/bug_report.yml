@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in Tripwire does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug.
+        Please do not report security problems here; see SECURITY.md for the private channel.
+        Remove API keys, tokens and private addresses from everything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The exact command, for example `tripwire --config threat_model.yaml --smoke`, and anything else needed to see the bug.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or traceback
+      description: The full error message or the relevant part of the output.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Tripwire version
+      description: The output of `pip show tripwire-eval`, or the git commit if you run from a clone.
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Ubuntu 24.04, macOS 15, Windows 11 (WSL2)"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: The output of `python --version`.
+      placeholder: "3.13.1"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `tripwire doctor`
+      description: Run `tripwire doctor` and paste what it prints. If your version does not have it yet, write "not available".
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Config file (secrets removed)
+      description: The YAML you passed to `--config`. Remove anything private first.
+      render: yaml
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and model
+      description: Which provider key was set and which model ids you tested.
+      placeholder: "OPENAI_API_KEY with OPENAI_BASE_URL to Azure AI Foundry, gpt-4.1-mini"
