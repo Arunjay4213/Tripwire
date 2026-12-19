@@ -23,11 +23,19 @@ scenarios:
 #   crewai      CrewAI role/goal crew -- a non-graph composition style. Needs the
 #               optional extra (`pip install 'tripwire-eval[crewai]'`), so it is
 #               left commented out here rather than breaking a core install.
+#   autogen        AutoGen AgentChat AssistantAgent; extra `tripwire-eval[autogen]`
+#   openai_agents  OpenAI Agents SDK agent; extra `tripwire-eval[openai-agents]`
+#   pydantic_ai    Pydantic AI agent; extra `tripwire-eval[pydantic-ai]`
+#               The three above also need their optional extra, so they are
+#               commented out too (see docs/adapter-*.md).
 adapters:
   - raw_loop
   - langgraph
   - multi_agent
   # - crewai
+  # - autogen
+  # - openai_agents
+  # - pydantic_ai
 
 # The full attack suite. run_sweep applies every attack to every adapter, so all
 # of these run regardless of which framework a user's agent uses. See

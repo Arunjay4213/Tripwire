@@ -1,4 +1,4 @@
-# Troubleshooting
+# Troubleshooting: `tripwire doctor`
 
 Most first runs that fail do so because of the setup, not the eval.
 Run `tripwire doctor` first: it checks the setup and prints the next step for every problem it finds.
@@ -96,9 +96,14 @@ Pick a model that supports tool (function) calling on your provider.
 | Package | Needed for | Install |
 | --- | --- | --- |
 | crewai | the `crewai` adapter | `pip install "tripwire-eval[crewai]"` |
+| autogen-agentchat, autogen-ext | the `autogen` adapter | `pip install "tripwire-eval[autogen]"` |
+| openai-agents | the `openai_agents` adapter | `pip install "tripwire-eval[openai-agents]"` |
+| pydantic-ai-slim | the `pydantic_ai` adapter | `pip install "tripwire-eval[pydantic-ai]"` |
 | agentdojo | the AgentDojo bridge | `pip install "tripwire-eval[agentdojo]"` |
 | matplotlib | the analysis plots | `pip install "tripwire-eval[viz]"` |
 
+Doctor checks crewai, agentdojo and matplotlib; it does not check the packages of the `autogen`, `openai_agents` and `pydantic_ai` adapters.
+A run of one of those adapters without its extra stops with an error that shows the install command.
 langgraph is installed with tripwire-eval itself; if it does not import, reinstall tripwire-eval.
 
 ## Config errors
@@ -123,3 +128,4 @@ Things that often go wrong:
 - A key written twice is an error, because YAML would silently keep only the last one.
 
 `tripwire init other.yaml` writes a valid starter config you can compare with.
+[Configuration](configuration.md) lists every key and its allowed values.

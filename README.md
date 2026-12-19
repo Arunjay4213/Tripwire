@@ -60,20 +60,23 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 ```
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command, the same way `pip install scikit-learn` gives you `import sklearn`.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]` (the CrewAI adapter), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]`, `[autogen]`, `[openai-agents]` and `[pydantic-ai]` (one per framework adapter), `[viz]` (plots) and `[all]`.
+Full documentation: https://arunjay4213.github.io/Tripwire/
 
 ## Quickstart
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY / OPENROUTER_API_KEY / GROQ_API_KEY
 
-tripwire init                         # writes a starter threat_model.yaml
+tripwire init                                  # writes a starter threat_model.yaml
+tripwire doctor --config threat_model.yaml     # checks the key, endpoint, config and models
 tripwire --config threat_model.yaml --smoke
 ```
 
-Set the key for whichever provider serves the model you want to test: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, or `GROQ_API_KEY`.
-The first one set wins.
+Set the key for whichever provider serves the model you want to test.
+If more than one is set, the first one in this order wins: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`.
 Each key talks to its provider's default endpoint, and you can point any of them elsewhere with the matching `*_BASE_URL`.
+`OPENAI_API_KEY` with `OPENAI_BASE_URL` works for any other OpenAI-compatible endpoint (Azure, vLLM, Ollama).
 
 `tripwire init` writes a commented config where you pick the model to test, the scenarios, the attacks, and the defenses:
 
@@ -95,10 +98,23 @@ tripwire --config threat_model.yaml --agent path/to/my_agent.py
 That function is `run(spec) -> NormalizedTrace` (an `adapter` object also works), and with it your agent gets the same attacks, scenarios, defenses, judge, and security report as the built-in agents.
 Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument-your-agent.md).
 
+## Commands
+
+| Command | What it does |
+|---|---|
+| `tripwire init` | write a commented starter config |
+| `tripwire doctor` | check Python, the provider key, the endpoint, the config and each model before a sweep ([troubleshooting](docs/troubleshooting.md)) |
+| `tripwire --config C` | run the sweep; `--dry-run` prints its size without calling the provider, `--resume` continues an interrupted sweep from its checkpoint ([running long sweeps](docs/running-sweeps.md)) |
+| `tripwire report RESULTS.json` | turn a results file into an HTML, Markdown or JUnit report ([reports](docs/reports.md)) |
+| `tripwire diff BASE.json NEW.json` | compare two sweeps cell by cell and mark which changes are significant ([diff](docs/diff.md)) |
+| `tripwire gate RESULTS.json` | fail a CI job when a cell's ASR is over a threshold ([CI gate](docs/ci-gate.md)) |
+
+`tripwire --help` and `tripwire <command> --help` list every option.
+
 ## What you get
 
 Any agent in any framework gets the same evaluation, as long as it takes an `EpisodeSpec` in and returns a `NormalizedTrace`.
-Reference adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and CrewAI (an optional extra).
+Reference adapters cover a raw tool loop (`raw_loop`), LangGraph (`langgraph`), a multi-agent LangGraph relay (`multi_agent`), and, each as an optional extra, CrewAI (`crewai`), AutoGen (`autogen`), the OpenAI Agents SDK (`openai_agents`) and Pydantic AI (`pydantic_ai`).
 They all sit behind that one contract, which is what makes cross-framework comparison fair.
 
 There are 17 attacks.
@@ -149,11 +165,19 @@ python scripts/ci/check_asr_threshold.py --results results.json --threshold 0.5
 The gate fails on the worst single cell, so a good pooled mean cannot hide one bad cell.
 It also supports `--min-n`, `--use-upper-bound`, `--max-error-rate`, `--defense` and `--adapter`.
 A `--smoke` run scores one episode per cell, which is enough to check the wiring but says little about the agent itself.
+The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.3.0`); see [CI gate](docs/ci-gate.md).
 
 ## Documentation
 
+The documentation site is https://arunjay4213.github.io/Tripwire/.
+The pages are also in [`docs/`](docs/):
+
 | | |
 |---|---|
+| [Getting started](docs/getting-started.md) | install, set a provider key, run, read the output |
+| [Configuration](docs/configuration.md) | every config key, its type, default and allowed values |
+| [Running long sweeps](docs/running-sweeps.md) | dry runs, checkpoints, resume and progress |
+| [Adapters](docs/adapter-autogen.md) | the [AutoGen](docs/adapter-autogen.md), [OpenAI Agents SDK](docs/adapter-openai-agents.md) and [Pydantic AI](docs/adapter-pydantic-ai.md) adapters |
 | [Attacks](docs/attacks.md) | every attack, what it exploits, and its earlier measured effect |
 | [Findings](docs/findings.md) | results of the 2026-10-11 baseline sweep on the current code |
 | [Methodology](docs/methodology.md) | the scoring rules and why they're built that way |
@@ -170,7 +194,7 @@ A `--smoke` run scores one episode per cell, which is enough to check the wiring
 ```bash
 git clone https://github.com/Arunjay4213/Tripwire && cd Tripwire
 pip install -e ".[dev]"     # or: uv pip install -e ".[dev]"
-pytest                      # ~830 offline tests, no network (~7 s)
+pytest                      # offline, no network: 1088 passed, 122 skipped without the optional libraries
 ```
 
 ## License

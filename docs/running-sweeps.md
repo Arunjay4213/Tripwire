@@ -34,6 +34,7 @@ When the estimate is above the token limit, the plan says so.
 The estimate is only as good as the match between the two runs: a different model or scenario mix spends tokens differently.
 
 `--dry-run` still needs a provider key in the environment, because loading the config builds the agents' API clients.
+To check that the key and models really work, use [`tripwire doctor`](troubleshooting.md).
 It sends nothing, so any placeholder value works, for example `OPENAI_API_KEY=placeholder`.
 
 ## Checkpoints

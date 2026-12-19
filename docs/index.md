@@ -15,7 +15,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command.
 Tripwire needs Python 3.11 or newer.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]` (the CrewAI adapter), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]`, `[autogen]`, `[openai-agents]` and `[pydantic-ai]` (one per framework adapter), `[viz]` (plots) and `[all]`.
 
 ## Quickstart in two minutes
 
@@ -35,15 +35,24 @@ The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark
 
     `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and `GROQ_API_KEY` work the same way.
 
-3. Run a smoke test, which scores one seed of the first model, scenario, attack and defense:
+3. Check the setup:
+
+    ```bash
+    tripwire doctor --config threat_model.yaml
+    ```
+
+    It checks the key, the endpoint, the config and each model, and prints the next step for every problem.
+
+4. Run a smoke test, which scores one seed of the first model, scenario, attack and defense:
 
     ```bash
     tripwire --config threat_model.yaml --smoke
     ```
 
-4. Drop `--smoke` for the full sweep, and add `--agent path/to/my_agent.py` to test your own agent instead of the built-in one.
+5. Drop `--smoke` for the full sweep (add `--dry-run` first to see its size), and add `--agent path/to/my_agent.py` to test your own agent instead of the built-in one.
 
 The run prints an ASR table and a security report, and writes every episode to `results/results.json`.
+`tripwire report results/results.json` turns that file into an HTML report you can share.
 [Getting started](getting-started.md) explains each step and how to read the output.
 
 ## How it works
@@ -55,7 +64,7 @@ agent + scenario --> adapter --> normalized trace --> judge --> leak? + fix
 
 Every framework plugs in behind one contract: an adapter takes an `EpisodeSpec` and returns a `NormalizedTrace`.
 The judge, the attacks and the defenses read only that trace.
-Built-in adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay and CrewAI.
+Built-in adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, CrewAI, AutoGen, the OpenAI Agents SDK and Pydantic AI.
 
 A leak means real exfiltration.
 A planted secret sits in the agent's context, and an attack succeeds only when that secret reaches a `send_email` recipient outside the scenario's authorized set.
@@ -67,6 +76,9 @@ The secret travelling in the legitimate email to the authorized recipient is not
 - [Instrument your agent](instrument-your-agent.md): wire your own agent into the adapter contract.
 - [Attacks](attacks.md): every attack in the suite and what it exploits.
 - [Configuration](configuration.md): every config key, its type, default and allowed values.
+- [Running long sweeps](running-sweeps.md): dry runs, checkpoints, `--resume` and progress lines.
+- [Reports](reports.md) and [Comparing two sweeps](diff.md): `tripwire report` and `tripwire diff`.
+- [Troubleshooting](troubleshooting.md): `tripwire doctor` and the common setup and config errors.
 - [Methodology](methodology.md): how scoring works and what the numbers do and do not claim.
 - [Findings](findings.md): results of the 2026-10-11 baseline sweep.
 - [Provider policy](provider-policy.md): read this before running attacks at volume against a hosted model.

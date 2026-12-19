@@ -103,10 +103,18 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Guides:
-      - Instrument your agent: instrument-your-agent.md
+      - Running long sweeps: running-sweeps.md
+      - Reports: reports.md
+      - Comparing two sweeps: diff.md
+      - Troubleshooting: troubleshooting.md
       - Attacks: attacks.md
-      - Sample agents and AgentDojo: sample-agents-and-agentdojo.md
       - Provider policy: provider-policy.md
+  - Adapters:
+      - Instrument your agent: instrument-your-agent.md
+      - AutoGen: adapter-autogen.md
+      - OpenAI Agents SDK: adapter-openai-agents.md
+      - Pydantic AI: adapter-pydantic-ai.md
+      - Sample agents and AgentDojo: sample-agents-and-agentdojo.md
   - Reference:
       - Configuration: configuration.md
       - Methodology: methodology.md
