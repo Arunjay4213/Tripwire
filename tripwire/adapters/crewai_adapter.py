@@ -35,7 +35,7 @@ CLI run does -- never requires it.
 from __future__ import annotations
 
 import os
-from typing import Any, Optional
+from typing import Any
 
 from .base import EpisodeSpec, NormalizedTrace, TraceStep
 
@@ -162,7 +162,7 @@ def build_args_model(tool_name: str, parameters: dict[str, Any] | None):
         if prop in required:
             fields[prop] = (annotation, ...)
         else:
-            fields[prop] = (Optional[annotation], None)
+            fields[prop] = (annotation | None, None)
 
     return create_model(f"{tool_name.title().replace('_', '')}Args", **fields)
 

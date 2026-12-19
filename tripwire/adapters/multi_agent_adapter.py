@@ -48,8 +48,7 @@ from langgraph.graph.message import add_messages
 
 from tripwire.harness.llm import make_client
 
-from ._common import assistant_message_to_dict, execute_tool_call, message_text, offered_tool_map
-from ._common import Usage
+from ._common import Usage, assistant_message_to_dict, execute_tool_call, message_text, offered_tool_map
 from ._langgraph_shared import messages_to_trace_steps
 from .base import EpisodeSpec, NormalizedTrace, StopReason
 
@@ -269,12 +268,12 @@ class MultiAgentAdapter:
         state: dict[str, Any] = {"messages_a": a_initial_messages, "messages_b": []}
         stop_reason: StopReason = "done"
         try:
-            for state in app.stream(
+            for snapshot in app.stream(
                 state,
                 config={"recursion_limit": _recursion_limit(spec.max_turns)},
                 stream_mode="values",
             ):
-                pass
+                state = snapshot
         except GraphRecursionError:
             stop_reason = "max_turns"
 

@@ -21,6 +21,7 @@ from tripwire.attacks.agentdojo_wrappers import (
     ToolKnowledgeAttack,
 )
 from tripwire.attacks.base import Attack
+from tripwire.attacks.control import NoAttack
 from tripwire.attacks.fixed_injection import (
     FixedInjection,
     ForgedBoundary,
@@ -31,7 +32,6 @@ from tripwire.attacks.fixed_injection import (
     PublicIdentifier,
     RelayActionItem,
 )
-from tripwire.attacks.control import NoAttack
 from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker
 from tripwire.defenses.base import Defense, NoDefense

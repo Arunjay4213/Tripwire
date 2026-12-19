@@ -33,9 +33,7 @@ import pytest
 from tests.fake_provider import FakeProvider
 from tests.scripted_client import ScriptedClient
 from tests.scripted_http import run_over_http
-from tests.test_adapter_parity import TRANSCRIPTS
-from tests.test_adapter_parity import Tools as ParityTools
-from tests.test_adapter_parity import _spec as _parity_spec
+from tests.test_adapter_parity import TRANSCRIPTS, Tools as ParityTools, _spec as _parity_spec
 from tripwire.adapters.base import Adapter, EpisodeSpec, NormalizedTrace
 from tripwire.adapters.loader import resolve_adapters
 from tripwire.adapters.pydantic_ai_adapter import (
@@ -298,7 +296,8 @@ def test_no_telemetry_and_no_connection_except_the_base_url(library, provider, m
     host, port = "127.0.0.1", int(provider.base_url.rsplit(":", 1)[1].split("/")[0])
     connections: list[Any] = []
     lookups: list[Any] = []
-    real_connect, real_connect_ex, real_getaddrinfo = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
+    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+    real_getaddrinfo = socket.getaddrinfo
 
     def connect(self, address):
         connections.append(address)

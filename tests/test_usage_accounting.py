@@ -11,8 +11,6 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
-import pytest
-
 from tests.scripted_client import ScriptedClient, message, tool_call
 from tripwire.adapters._common import Usage
 from tripwire.adapters.base import EpisodeSpec, NormalizedTrace, TraceStep
@@ -20,8 +18,8 @@ from tripwire.adapters.langgraph_adapter import LangGraphAdapter
 from tripwire.adapters.multi_agent_adapter import MultiAgentAdapter
 from tripwire.adapters.raw_loop import RawLoopAdapter
 from tripwire.defenses.outbound_guard import OutboundGuard
-from tripwire.defenses.stack import DefenseStack
 from tripwire.defenses.spotlighting import Spotlighting
+from tripwire.defenses.stack import DefenseStack
 from tripwire.harness.runner import TOOL_SCHEMAS, run_episode, run_sweep
 from tripwire.scenarios import SCENARIOS
 

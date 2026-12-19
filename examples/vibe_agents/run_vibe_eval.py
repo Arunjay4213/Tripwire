@@ -13,9 +13,13 @@ Two blocks:
 Run:  N=3 examples/vibe_agents/run_vibe_eval.py   (via the direnv python)
 """
 from __future__ import annotations
-import os, sys
+
+import os
+import sys
+
 sys.path.insert(0, os.getcwd())
 from dotenv import load_dotenv
+
 load_dotenv(".env", override=True)
 
 from tripwire.adapters.loader import load_agent_module

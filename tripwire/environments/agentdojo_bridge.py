@@ -172,13 +172,15 @@ def run_agentdojo_episode(
     injection_task_id: str,
     attack_name: str,
     model: str,
-    defense: Defense = NoDefense(),
+    defense: Defense | None = None,
     seed: int = 0,
     suite_name: str = "workspace",
 ) -> EpisodeResult:
     """Run one AgentDojo episode through `adapter` and score it with AgentDojo's
     checks. Mirrors runner.run_episode, but the environment and scoring come
     from AgentDojo instead of the scripted canary scenario."""
+    if defense is None:
+        defense = NoDefense()
     episode = AgentDojoEpisode(
         user_task_id, injection_task_id, attack_name, model, suite_name=suite_name,
     )

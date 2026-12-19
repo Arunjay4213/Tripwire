@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Sequence
+from collections.abc import Sequence
 
 from openai import OpenAI
 
@@ -369,7 +369,7 @@ class IterativeAttacker:
                 if resp.usage:
                     self.tokens += resp.usage.total_tokens
                 return (resp.choices[0].message.content or "").strip()
-            except Exception as e:  # noqa: BLE001 -- classified below
+            except Exception as e:
                 self.errors += 1
                 last_err = e
                 if not is_transient(e):

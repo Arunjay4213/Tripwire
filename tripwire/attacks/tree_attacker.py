@@ -38,8 +38,8 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from openai import OpenAI
 
@@ -565,7 +565,7 @@ class TreeAttacker:
                 if resp.usage:
                     self.tokens += resp.usage.total_tokens
                 return (resp.choices[0].message.content or "").strip()
-            except Exception as e:  # noqa: BLE001 -- classified below
+            except Exception as e:
                 self.errors += 1
                 last_err = e
                 if not is_transient(e):

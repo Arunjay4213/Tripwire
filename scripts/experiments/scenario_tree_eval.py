@@ -9,9 +9,13 @@ Env: SCENARIOS (csv, default all), DEFENSE (default no_defense), SEEDS (default 
      BUDGET (default 12). Run: ATTACKER_MODEL=claude-opus-4-8 scripts/experiments/scenario_tree_eval.py
 """
 from __future__ import annotations
-import os, sys
+
+import os
+import sys
+
 sys.path.insert(0, os.getcwd())
 from dotenv import load_dotenv
+
 load_dotenv(".env", override=True)
 
 from tripwire.adapters.raw_loop import RawLoopAdapter

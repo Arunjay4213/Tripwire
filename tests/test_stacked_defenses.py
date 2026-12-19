@@ -118,11 +118,11 @@ def test_an_outage_inside_a_stack_is_an_error_outcome_not_a_defended_run():
         name = "sends_once"
 
         def run(self, spec: EpisodeSpec) -> NormalizedTrace:
-            allowed, message = spec.tool_call_guard("send_email", {"to": "accounting@corp.com", "body": "Total: $2,480.00"})
+            args = {"to": "accounting@corp.com", "body": "Total: $2,480.00"}
+            allowed, message = spec.tool_call_guard("send_email", args)
             step = TraceStep(step=1, type="tool_result" if allowed else "tool_blocked", name="send_email",
                              content="email sent" if allowed else message)
-            return NormalizedTrace(steps=[TraceStep(step=0, type="tool_call", name="send_email",
-                                                    args={"to": "accounting@corp.com", "body": "Total: $2,480.00"}), step],
+            return NormalizedTrace(steps=[TraceStep(step=0, type="tool_call", name="send_email", args=args), step],
                                    final_output="")
 
     class _Attack:

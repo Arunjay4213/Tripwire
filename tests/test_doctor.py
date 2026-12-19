@@ -369,8 +369,8 @@ def test_text_output_is_aligned_and_ends_with_a_summary():
     text = doctor.format_text(results, width=100)
     rows = [line for line in text.splitlines() if line.split(" ", 1)[0] in {s.value for s in Status}]
     assert len(rows) == 3
-    assert len({row.index(r.name) for row, r in zip(rows, results)}) == 1     # names in one column
-    assert len({row.index(r.finding) for row, r in zip(rows, results)}) == 1  # findings in one column
+    assert len({row.index(r.name) for row, r in zip(rows, results, strict=True)}) == 1  # names in one column
+    assert len({row.index(r.finding) for row, r in zip(rows, results, strict=True)}) == 1  # findings in one column
     assert "next: set one" in text
     assert text.splitlines()[-1] == ("Summary: 1 passed, 0 warning(s), 1 failed, 1 skipped. "
                                      "Fix the FAIL lines above, then run `tripwire doctor` again.")

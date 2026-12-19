@@ -304,7 +304,8 @@ def test_bad_outbound_guard_options_raise_clear_errors(tmp_path, block, match):
     ("attacks", "models: [m]\nattacks: [direct, direct]\nadapters: [raw_loop]\nseeds: [0]\n"),
     ("adapters", "models: [m]\nattacks: [direct]\nadapters: [raw_loop, raw_loop]\nseeds: [0]\n"),
     ("scenarios", "models: [m]\nattacks: [direct]\nadapters: [raw_loop]\nseeds: [0]\nscenarios: [invoice, invoice]\n"),
-    ("defenses", "models: [m]\nattacks: [direct]\nadapters: [raw_loop]\nseeds: [0]\ndefenses: [spotlighting, spotlighting]\n"),
+    ("defenses",
+     "models: [m]\nattacks: [direct]\nadapters: [raw_loop]\nseeds: [0]\ndefenses: [spotlighting, spotlighting]\n"),
 ])
 def test_duplicate_entries_are_rejected_like_duplicate_seeds(tmp_path, key, line):
     """A repeated entry runs the same cell twice and doubles its n, which

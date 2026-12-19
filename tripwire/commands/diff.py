@@ -255,7 +255,7 @@ def compare(
     # One Holm family over every test in the diff, so the chance of any false
     # "changed" anywhere in the report stays at alpha.
     tests = [m for c in cells for m in c.metrics]
-    for m, p_adj in zip(tests, holm_adjust([m.p_value for m in tests])):
+    for m, p_adj in zip(tests, holm_adjust([m.p_value for m in tests]), strict=True):
         m.p_adjusted = p_adj
         if p_adj < alpha and m.diff != 0:
             got_higher = m.diff > 0
@@ -440,7 +440,7 @@ def _aligned(headers: list[str], rows: list[list[str]], n_left: int) -> list[str
     widths = [max(len(r[i]) for r in [headers, *rows]) for i in range(len(headers))]
 
     def fmt(cells: list[str]) -> str:
-        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths))]
+        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths, strict=True))]
         return "  " + "  ".join(parts).rstrip()
 
     head = fmt(headers)

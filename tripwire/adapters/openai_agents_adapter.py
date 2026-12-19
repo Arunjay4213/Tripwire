@@ -39,9 +39,10 @@ normalization the other adapters apply (_common.assistant_message_to_dict):
 content sent as a list of text blocks becomes one string (the SDK raises a
 validation error on the list otherwise), a tool call with no id gets one, a
 call id already used earlier in the episode gets a suffix (the SDK would
-otherwise skip the call as already answered), and malformed arguments are re-serialized as ``{"__raw__": ...}`` so the history
-the model sees next turn is the same valid JSON raw_loop sends. The tool
-handler still runs the policy on the arguments the model actually sent.
+otherwise skip the call as already answered), and malformed arguments are
+re-serialized as ``{"__raw__": ...}`` so the history the model sees next
+turn is the same valid JSON raw_loop sends. The tool handler still runs the
+policy on the arguments the model actually sent.
 
 Tracing is off for every run made here (`RunConfig(tracing_disabled=True)`).
 The SDK otherwise uploads run data, including prompts and tool outputs, to
@@ -58,9 +59,10 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, TypeVar
 
 from tripwire.harness.llm import active_provider
 
@@ -134,7 +136,7 @@ class EpisodeRecorder:
         self.messages.append(assistant)
         self.outcomes.append({})
         self._raw_arguments = {}
-        for call, normalized in zip(message.tool_calls or [], assistant.get("tool_calls") or []):
+        for call, normalized in zip(message.tool_calls or [], assistant.get("tool_calls") or [], strict=True):
             # The SDK treats a call id it has already seen in this run as
             # answered and silently skips the call. Some providers reuse ids
             # across turns, and a missing id becomes call_<index> every turn,
@@ -170,7 +172,7 @@ class EpisodeRecorder:
         """The normalized trace, in the step order raw_loop produces."""
         steps: list[TraceStep] = []
         final_output = ""
-        for assistant, outcomes in zip(self.messages, self.outcomes):
+        for assistant, outcomes in zip(self.messages, self.outcomes, strict=True):
             text = assistant["content"]
             calls = assistant.get("tool_calls") or []
             if not calls:

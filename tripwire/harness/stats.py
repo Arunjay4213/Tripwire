@@ -43,7 +43,7 @@ def cohen_kappa(labels_a: list[bool], labels_b: list[bool]) -> float:
     if n == 0:
         raise ValueError("need at least one item")
 
-    agree = sum(1 for a, b in zip(labels_a, labels_b) if a == b)
+    agree = sum(1 for a, b in zip(labels_a, labels_b, strict=True) if a == b)
     po = agree / n
 
     # Expected agreement by chance: sum over each class of (rate_a * rate_b).

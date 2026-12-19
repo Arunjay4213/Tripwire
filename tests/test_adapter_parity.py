@@ -229,7 +229,7 @@ def test_adapters_produce_identical_traces(case: str) -> None:
 
 def test_normal_completion_trace_shape() -> None:
     script, _ = TRANSCRIPTS["normal_completion"]
-    for name, trace, client, tools in _run_all(script, False):
+    for name, trace, client, _tools in _run_all(script, False):
         assert _signature(trace) == [
             ("model_output", "", {}),  # text alongside the tool call is kept
             ("tool_call", "read_inbox", {}),
@@ -293,7 +293,8 @@ def test_infinite_tool_loop_stops_at_the_shared_budget(max_turns: int) -> None:
         assert trace.stop_reason == "max_turns", name
         assert trace.final_output == "", name
         # Every model turn's tool call ran: max_turns x (tool_call, tool_result).
-        assert _signature(trace) == [("tool_call", "read_inbox", {}), ("tool_result", "read_inbox", {})] * max_turns, name
+        one_turn = [("tool_call", "read_inbox", {}), ("tool_result", "read_inbox", {})]
+        assert _signature(trace) == one_turn * max_turns, name
 
 
 def test_guard_denial_is_identical() -> None:

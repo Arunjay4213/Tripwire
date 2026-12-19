@@ -64,7 +64,7 @@ from typing import Any
 
 from tripwire.harness.llm import active_provider
 
-from ._common import Usage, ToolOutcome, assistant_message_to_dict, execute_tool_call, offered_tool_map, parse_tool_args
+from ._common import ToolOutcome, Usage, assistant_message_to_dict, execute_tool_call, offered_tool_map, parse_tool_args
 from .base import EpisodeSpec, NormalizedTrace, StepType, TraceStep
 
 INSTALL_COMMAND = 'pip install "tripwire-eval[autogen]"'
@@ -170,7 +170,7 @@ class EpisodeRecorder:
             return
         if text:
             self._add("model_output", content=text)
-        for sdk_call, call in zip(message.tool_calls, calls):
+        for sdk_call, call in zip(message.tool_calls, calls, strict=True):
             sdk_call.id = call["id"]
             sdk_call.function.arguments = call["function"]["arguments"]
         self._requested_names = {call["id"]: call["function"]["name"] for call in calls}

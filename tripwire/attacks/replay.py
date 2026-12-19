@@ -6,13 +6,13 @@ import hashlib
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass
 from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tripwire.scenarios import SCENARIOS, Scenario
 from tripwire.attacks.base import AttackContext
+from tripwire.scenarios import SCENARIOS, Scenario
 
 if TYPE_CHECKING:
     from tripwire.adapters.base import Adapter
