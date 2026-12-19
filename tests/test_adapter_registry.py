@@ -11,6 +11,7 @@ import pytest
 from tripwire.adapters.base import Adapter
 from tripwire.adapters.langgraph_adapter import LangGraphAdapter
 from tripwire.adapters.loader import resolve_adapters
+from tripwire.adapters.pydantic_ai_adapter import PydanticAIAdapter
 from tripwire.adapters.raw_loop import RawLoopAdapter
 
 
@@ -25,6 +26,13 @@ def test_resolves_raw_loop():
 def test_resolves_multiple_names_in_order():
     adapters = resolve_adapters(["raw_loop", "langgraph"])
     assert [type(a) for a in adapters] == [RawLoopAdapter, LangGraphAdapter]
+
+
+def test_resolves_optional_framework_adapters_without_their_libraries():
+    """crewai and pydantic_ai import their framework only inside run()."""
+    adapters = resolve_adapters(["crewai", "pydantic_ai"])
+    assert [a.name for a in adapters] == ["crewai", "pydantic_ai"]
+    assert isinstance(adapters[1], PydanticAIAdapter)
 
 
 def test_known_name_after_unknown_name_not_silently_dropped():

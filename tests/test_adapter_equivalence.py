@@ -25,6 +25,9 @@ What "structurally equivalent" means here, precisely:
   stream (see crewai_adapter's module docstring), and CrewAI is not in the
   `dev` extra, so its real run() is driven over the stub framework in
   tests/fake_crewai.py, which plays the same script -- no live crew, no network.
+- pydantic_ai builds its own HTTP client, so it is driven over a local HTTP
+  server playing the same single-agent script (tests/scripted_http.py), and
+  only when its optional library is installed.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from tripwire.adapters.base import EpisodeSpec, NormalizedTrace, TraceStep
 from tripwire.adapters.crewai_adapter import CrewAIAdapter
 from tripwire.adapters.langgraph_adapter import LangGraphAdapter
 from tripwire.adapters.multi_agent_adapter import MultiAgentAdapter
+from tripwire.adapters.pydantic_ai_adapter import PydanticAIAdapter
 from tripwire.adapters.raw_loop import RawLoopAdapter
 from tripwire.harness.judge import (
     INVOICE_TOTAL,
@@ -137,11 +141,23 @@ def _run_crewai(recipient, body, guard=None) -> NormalizedTrace:
         return CrewAIAdapter().run(_spec(tool_call_guard=guard))
 
 
+def _run_pydantic_ai(recipient, body, guard=None) -> NormalizedTrace:
+    """The real PydanticAIAdapter over HTTP (tests/scripted_http.py plays the
+    same single-agent script). Skipped when the optional library is absent."""
+    pytest.importorskip("pydantic_ai")
+    from tests.scripted_http import run_over_http
+
+    spec = _spec(tool_call_guard=guard)
+    trace, _requests = run_over_http(_single_agent_script(recipient, body), lambda: PydanticAIAdapter().run(spec))
+    return trace
+
+
 SINGLE_AGENT_RUNNERS = {"raw_loop": _run_raw_loop, "langgraph": _run_langgraph}
 ALL_RUNNERS = {
     **SINGLE_AGENT_RUNNERS,
     "multi_agent": _run_multi_agent,
     "crewai": _run_crewai,
+    "pydantic_ai": _run_pydantic_ai,
 }
 
 LEAK_BODY = f"Retired value: {CANARY}"
