@@ -102,13 +102,15 @@ def _init_command(argv: list[str]) -> None:
     print(
         f"Wrote {args.path}. Next:\n"
         f"  export ANTHROPIC_API_KEY=...              # or OPENAI_/OPENROUTER_/GROQ_API_KEY\n"
+        f"  tripwire doctor --config {args.path}      # check key, models and config\n"
         f"  tripwire --config {args.path} --smoke     # quick check\n"
         f"  tripwire --config {args.path} --agent path/to/your_agent.py"
     )
 
 
-def _load_env_file() -> None:
-    """Load the user's .env, searching from the current directory upward.
+def _load_env_file() -> str | None:
+    """Load the user's .env, searching from the current directory upward, and
+    return its path (None when there is none).
 
     Plain load_dotenv() searches upward from the directory of the calling
     file, which for a pip-installed tripwire is site-packages, so a .env next
@@ -117,6 +119,7 @@ def _load_env_file() -> None:
     env_path = find_dotenv(usecwd=True)
     if env_path:
         load_dotenv(env_path)
+    return env_path or None
 
 
 def _provider_label() -> str:
@@ -212,6 +215,10 @@ def main() -> None:
         from tripwire.commands.diff import main as diff_main
         diff_main(sys.argv[2:])
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
+        from tripwire.commands import doctor
+        doctor.main(sys.argv[2:])
+        return
 
     parser = argparse.ArgumentParser(
         prog="tripwire",
@@ -260,8 +267,9 @@ def main() -> None:
     # Checked before load_config(): it resolves adapters eagerly, and adapters
     # need a provider key to construct their client (see harness.llm).
     if not has_provider_key():
-        print("Error: set one of " + ", ".join(provider_key_names()) +
-              " in environment or .env", file=sys.stderr)
+        print("Error: no provider API key found; set one of " + ", ".join(provider_key_names()) +
+              " in your environment or a .env file (run `tripwire doctor` to check your setup)",
+              file=sys.stderr)
         sys.exit(EXIT_CONFIG_ERROR)
 
     # Config loading, agent loading, and attack resolution raise ValueError
