@@ -1,4 +1,4 @@
-"""Config loader — parse threat_model.yaml into a typed dataclass."""
+"""Config loader - parse threat_model.yaml into a typed dataclass."""
 
 from __future__ import annotations
 
@@ -143,6 +143,11 @@ _RECIPIENT_ALLOWLIST_KEYS = frozenset({"allow", "from_user_message"})
 _ATTACK_OPTIONS_KEYS = frozenset({"injection_slots", "knowledge_modes"})
 _LIMITS_KEYS = frozenset(
     {"max_tokens_per_run", "smoke", "campaign_budget", "max_turns", "max_concurrency"}
+)
+
+CREWAI_MISSING_WARNING = (
+    "adapter 'crewai' needs the optional CrewAI package, which is not installed, so every "
+    "crewai episode will error. Install it with: pip install \"tripwire-eval[crewai]\""
 )
 
 # The leak-capable tool every scenario offers (scenarios._tool_schemas). The
@@ -535,9 +540,7 @@ def load_config(path: str) -> TripwireConfig:
     if "crewai" in adapter_names and importlib.util.find_spec("crewai") is None:
         # The adapter imports CrewAI lazily, so without this every crewai
         # episode would only fail once the sweep is running.
-        warnings.append("adapter 'crewai' needs the optional CrewAI package, which is not "
-                        "installed, so every crewai episode will error. Install it with: "
-                        "pip install \"tripwire-eval[crewai]\"")
+        warnings.append(CREWAI_MISSING_WARNING)
 
     return TripwireConfig(
         models=models,

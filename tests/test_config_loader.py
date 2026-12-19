@@ -1,4 +1,4 @@
-"""Tests for load_config error handling — the mistakes a fresh user makes.
+"""Tests for load_config error handling - the mistakes a fresh user makes.
 
 Each bad config should raise ValueError with an actionable message (the CLI
 turns these into a clean one-line error, not a traceback), and a valid config

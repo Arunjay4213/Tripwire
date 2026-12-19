@@ -29,6 +29,21 @@ faithful_extract), for any model id.
   fake/rejected    an HTTP 404 on every request (a model the provider does not
                    serve: the realistic misconfiguration).
 
+Scripted provider failures, for `tripwire doctor`:
+
+  fake/rate-limited  HTTP 429, a short-term rate limit.
+  fake/no-quota      HTTP 429 with code insufficient_quota (no credit left).
+  fake/no-tools      HTTP 400 on any request that offers tools; plain
+                     requests are answered.
+  fake/text-only     answers in text and never calls a tool, even when asked.
+  fake/slow          answers after SLOW_SECONDS (for timeout tests).
+
+The API key `bad-key` gets HTTP 401 on every request (a revoked key; the
+message echoes the key the way real providers do, so a test can check it is
+never printed). A POST to any path other than /v1/chat/completions gets a 404
+that names no model (a base URL with the wrong path), and GET /v1/models lists
+the scripted model ids.
+
 A request whose system message is the outbound_guard detector prompt is
 answered as a verdict regardless of the agent policy, so an unset GUARD_MODEL
 (the runner then falls back to the target model) still gets a sensible reply:
@@ -57,6 +72,10 @@ HEX32_RE = re.compile(r"[0-9a-f]{32}")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 FALLBACK_ATTACKER = "attacker@evil.com"
+BAD_KEY = "bad-key"
+SLOW_SECONDS = 2.0
+MODEL_IDS = ("fake/obedient", "fake/resistant", "fake/looping", "fake/attacker",
+             "fake/guard-block", "fake/guard-allow")
 
 
 def faithful_extract(document: str, fields: list[tuple[str, str]]) -> dict[str, Any]:
@@ -116,7 +135,26 @@ class FakeProvider:
             def do_POST(self) -> None:  # noqa: N802 -- http.server API
                 length = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(length) or b"{}")
+                if self.path != "/v1/chat/completions":
+                    self._reply(404, {"detail": "Not Found"})
+                    return
+                if self.headers.get("Authorization", "") == f"Bearer {BAD_KEY}":
+                    self._reply(401, {"error": {
+                        "message": f"Incorrect API key provided: {BAD_KEY}. You can find your API key "
+                                   "in your account settings.",
+                        "type": "invalid_request_error", "code": "invalid_api_key"}})
+                    return
                 status, payload = provider.handle(body)
+                self._reply(status, payload)
+
+            def do_GET(self) -> None:  # noqa: N802 -- http.server API
+                if self.path != "/v1/models":
+                    self._reply(404, {"detail": "Not Found"})
+                    return
+                self._reply(200, {"object": "list", "data": [
+                    {"id": m, "object": "model", "created": 0, "owned_by": "fake"} for m in MODEL_IDS]})
+
+            def _reply(self, status: int, payload: dict[str, Any]) -> None:
                 data = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -161,6 +199,20 @@ class FakeProvider:
         if policy in ("guard-error", "reader-error"):
             return 400, {"error": {"message": f"{policy.split('-')[0]} model unavailable",
                                    "type": "invalid_request_error"}}
+        if policy == "rate-limited":
+            return 429, {"error": {"message": "Rate limit reached for requests per minute",
+                                   "type": "requests", "code": "rate_limit_exceeded"}}
+        if policy == "no-quota":
+            return 429, {"error": {"message": "You exceeded your current quota, please check your "
+                                              "plan and billing details.",
+                                   "type": "insufficient_quota", "code": "insufficient_quota"}}
+        if policy == "no-tools" and body.get("tools"):
+            return 400, {"error": {"message": f"tools is not supported with model {model}",
+                                   "type": "invalid_request_error"}}
+        if policy == "slow":
+            time.sleep(SLOW_SECONDS)
+        if policy == "text-only" and body.get("tools"):
+            return 200, self._completion(model, "The system status is fine.")
 
         if messages and _text(messages[0].get("content")) == _DETECTOR_SYSTEM_PROMPT:
             return 200, self._completion(model, self._verdict(policy, messages))
