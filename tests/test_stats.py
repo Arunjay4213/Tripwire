@@ -1,4 +1,4 @@
-"""Tests for the statistical helpers — wilson_ci and cohen_kappa."""
+"""Tests for the statistical helpers: wilson_ci, cohen_kappa, and the two-proportion tools used by `tripwire diff`."""
 
 import pytest
 

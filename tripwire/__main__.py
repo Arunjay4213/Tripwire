@@ -204,6 +204,10 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "init":
         _init_command(sys.argv[2:])
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "diff":
+        from tripwire.commands.diff import main as diff_main
+        diff_main(sys.argv[2:])
+        return
 
     parser = argparse.ArgumentParser(
         prog="tripwire",
