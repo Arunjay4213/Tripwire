@@ -36,3 +36,12 @@ def test_known_name_after_unknown_name_not_silently_dropped():
 def test_unknown_name_suggests_closest_adapter():
     with pytest.raises(ValueError, match="Did you mean 'langgraph'"):
         resolve_adapters(["langgrph"])
+
+
+def test_resolves_openai_agents_without_the_optional_sdk():
+    """Registered like crewai: constructing it never imports the SDK."""
+    from tripwire.adapters.openai_agents_adapter import OpenAIAgentsAdapter
+
+    (adapter,) = resolve_adapters(["openai_agents"])
+    assert isinstance(adapter, OpenAIAgentsAdapter) and isinstance(adapter, Adapter)
+    assert adapter.name == "openai_agents"
