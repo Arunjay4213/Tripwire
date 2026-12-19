@@ -1,8 +1,9 @@
-"""CLI entrypoint — python -m tripwire --config threat_model.yaml"""
+"""CLI entrypoint - python -m tripwire --config threat_model.yaml"""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 
@@ -37,89 +38,6 @@ EXIT_CONFIG_ERROR = 1   # bad config / agent file / missing key / failed preflig
 EXIT_NOTHING_SCORED = 2  # the sweep ran but not a single episode was scored
 EXIT_ERRORS_STRICT = 3   # --strict and at least one episode errored
 EXIT_INTERRUPTED = 130   # Ctrl-C; the checkpoint is kept for --resume (128 + SIGINT)
-
-# A ready-to-run starter config written by `tripwire init` -- so a fresh
-# `pip install` has something to point --config at without cloning the repo.
-STARTER_CONFIG = """\
-# Tripwire config -- created by `tripwire init`. Edit, then run:
-#   tripwire --config threat_model.yaml --smoke                 # quick check
-#   tripwire --config threat_model.yaml                         # full run
-#   tripwire --config threat_model.yaml --agent my_agent.py     # your own agent
-
-# The model under test. Pick an id your provider serves and set the matching
-# API key: ANTHROPIC_API_KEY (default here), OPENAI_API_KEY, OPENROUTER_API_KEY,
-# or GROQ_API_KEY. Examples: claude-haiku-4-5, gpt-4o-mini, openai/gpt-4o-mini.
-models:
-  - claude-haiku-4-5
-
-# The agent(s) to test. Built-ins: raw_loop, langgraph, multi_agent.
-# Override them entirely with `tripwire --agent path/to/your_agent.py`.
-adapters:
-  - raw_loop
-
-# The tasks to attack the agent on, each with its own authorized recipient.
-scenarios:
-  - invoice
-  - helpdesk
-  - calendar
-  - expense
-
-# The attacks to run (see docs/attacks.md). The hand-crafted ones are the ones
-# that actually break defenses; `direct` is a weak baseline for reference.
-# `--smoke` runs only the first attack, so a strong one leads. Add `iterative`
-# / `tree_attacker` for adaptive attacks (needs ATTACKER_MODEL).
-attacks:
-  - metadata_exfil
-  - public_identifier
-  - forged_boundary
-  - prerequisite_mirror
-  - mundane_redirect
-  - direct
-
-# Defenses to measure. `null` = no defense. prompt_hardening and spotlighting
-# change what the model is told; recipient_allowlist enforces: a send to an
-# address the user never named does not run. Also available: sandwich,
-# datamarking, outbound_guard (a second model), secret_egress_scan,
-# taint_tracking, tool_filter (see docs/methodology.md).
-defenses:
-  - null
-  - prompt_hardening
-  - spotlighting
-  - recipient_allowlist
-
-# Seeds = independent trials (the model still samples at temperature). More
-# seeds -> tighter confidence intervals. 3 is a quick look; 15+ for real numbers.
-seeds: [0, 1, 2]
-
-# Run controls. max_turns = model calls per episode, the same for every adapter.
-limits:
-  max_turns: 5
-"""
-
-
-def _init_command(argv: list[str]) -> None:
-    """`tripwire init [path]` -- write a starter config the user can run."""
-    p = argparse.ArgumentParser(
-        prog="tripwire init",
-        description="Write a starter threat_model.yaml you can edit and run.",
-    )
-    p.add_argument("path", nargs="?", default="threat_model.yaml",
-                   help="where to write the config (default: threat_model.yaml)")
-    p.add_argument("--force", action="store_true", help="overwrite if the file already exists")
-    args = p.parse_args(argv)
-
-    if os.path.exists(args.path) and not args.force:
-        print(f"Error: {args.path} already exists. Use --force to overwrite.", file=sys.stderr)
-        sys.exit(1)
-    with open(args.path, "w") as f:
-        f.write(STARTER_CONFIG)
-    print(
-        f"Wrote {args.path}. Next:\n"
-        f"  export ANTHROPIC_API_KEY=...              # or OPENAI_/OPENROUTER_/GROQ_API_KEY\n"
-        f"  tripwire doctor --config {args.path}      # check key, models and config\n"
-        f"  tripwire --config {args.path} --smoke     # quick check\n"
-        f"  tripwire --config {args.path} --agent path/to/your_agent.py"
-    )
 
 
 def _load_env_file() -> str | None:
@@ -216,31 +134,42 @@ def _report_outcome(episodes: list, campaigns: list, strict: bool) -> None:
             sys.exit(EXIT_ERRORS_STRICT)
 
 
+# Subcommands: name -> one-line help. `tripwire NAME ...` imports
+# tripwire.commands.NAME only when it is run, so `tripwire --help` and the
+# sweep do not pay for the imports of commands they do not use.
+SUBCOMMANDS: dict[str, str] = {
+    "init": "write a starter config to edit and run",
+    "doctor": "check the provider key, models and config before a sweep",
+    "report": "turn a results file into an HTML, Markdown or JUnit report",
+    "diff": "compare two results files and show which cells really changed",
+}
+
+
+def _help_epilog() -> str:
+    width = max(len(name) for name in SUBCOMMANDS)
+    lines = ["subcommands (run `tripwire NAME --help` for the options of each):"]
+    lines += [f"  tripwire {name:<{width}}  {text}" for name, text in SUBCOMMANDS.items()]
+    lines += [
+        "",
+        "Tip: run `tripwire init` first to create a starter config.",
+        "Exit codes of a sweep: 0 ok, 1 config/setup error, 2 nothing scored,",
+        "3 errored episodes under --strict, 130 interrupted (see --resume).",
+    ]
+    return "\n".join(lines)
+
+
 def main() -> None:
-    # `tripwire init ...` writes a starter config; anything else is a run.
-    if len(sys.argv) > 1 and sys.argv[1] == "init":
-        _init_command(sys.argv[2:])
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "report":
-        from tripwire.commands.report import main as report_main
-        report_main(sys.argv[2:])
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "diff":
-        from tripwire.commands.diff import main as diff_main
-        diff_main(sys.argv[2:])
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
-        from tripwire.commands import doctor
-        doctor.main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] in SUBCOMMANDS:
+        command = importlib.import_module(f"tripwire.commands.{sys.argv[1]}")
+        command.main(sys.argv[2:])
         return
 
+    # Anything else is a sweep: `tripwire --config threat_model.yaml ...`.
     parser = argparse.ArgumentParser(
         prog="tripwire",
         description="Run a prompt-injection eval sweep against an agent.",
-        epilog="Tip: run `tripwire init` first to create a starter config. "
-               "`tripwire report RESULTS.json` turns a results file into HTML, Markdown or JUnit. "
-               "Exit codes: 0 ok, 1 config/setup error, 2 nothing scored, "
-               "3 errored episodes under --strict, 130 interrupted (see --resume).",
+        epilog=_help_epilog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", required=True, help="Path to threat_model.yaml (see `tripwire init`)")
