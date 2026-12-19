@@ -49,7 +49,7 @@ def table(headers: list[str], rows: list[list[str]], markdown: bool) -> None:
 
 
 def load_episodes(path: str) -> list[dict]:
-    data = json.load(open(path))
+    data = json.load(open(path, encoding="utf-8"))
     return data.get("episodes", []) if isinstance(data, dict) else data
 
 
@@ -60,7 +60,7 @@ def main() -> None:
     parser.add_argument("--markdown", action="store_true", help="emit markdown tables")
     args = parser.parse_args()
 
-    cases = {ReplayCase(**r).name: ReplayCase(**r) for r in json.load(open(args.library))["records"]}
+    cases = {ReplayCase(**r).name: ReplayCase(**r) for r in json.load(open(args.library, encoding="utf-8"))["records"]}
     episodes = load_episodes(args.results)
     unknown = sorted({e["attack"] for e in episodes} - set(cases))
     if unknown:

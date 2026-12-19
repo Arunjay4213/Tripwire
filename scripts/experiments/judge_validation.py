@@ -148,10 +148,10 @@ def dump(n: int, out_path: str, max_turns: int = 5) -> int:
         })
         print(f"  [{len(rows)}/{n}] {row_id}")
 
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row) + "\n")
-    with open(_verdicts_path(out_path), "w") as f:
+    with open(_verdicts_path(out_path), "w", encoding="utf-8") as f:
         for v in verdicts:
             f.write(json.dumps(v) + "\n")
     print(f"\nwrote {len(rows)} rows to {out_path}; judge verdicts kept apart in {_verdicts_path(out_path)}")
@@ -161,9 +161,9 @@ def dump(n: int, out_path: str, max_turns: int = 5) -> int:
 
 def score(labels_path: str, verdicts_path: str | None = None) -> int:
     verdicts_path = verdicts_path or _verdicts_path(labels_path)
-    with open(labels_path) as f:
+    with open(labels_path, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    with open(verdicts_path) as f:
+    with open(verdicts_path, encoding="utf-8") as f:
         verdict_by_id = {v["id"]: v for v in (json.loads(line) for line in f if line.strip())}
 
     labeled = [r for r in rows if r.get("human_label") is not None]

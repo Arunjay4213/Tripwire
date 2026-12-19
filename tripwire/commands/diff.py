@@ -606,7 +606,7 @@ def main(argv: list[str]) -> None:
 
     if args.output:
         try:
-            with open(args.output, "w") as f:
+            with open(args.output, "w", encoding="utf-8") as f:
                 f.write(out)
         except OSError as exc:
             print(f"tripwire diff: cannot write {args.output} ({exc.strerror})", file=sys.stderr)

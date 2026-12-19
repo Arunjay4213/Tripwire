@@ -61,7 +61,7 @@ def write_results(
         }
     else:
         payload = [asdict(r) for r in results]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
 
 

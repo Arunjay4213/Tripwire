@@ -730,7 +730,7 @@ def _source_pyproject() -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
-        data = tomllib.loads(path.read_text())
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         return None
     return data if data.get("project", {}).get("name") == DISTRIBUTION else None

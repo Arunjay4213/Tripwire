@@ -27,7 +27,7 @@ def load(paths: list[str]) -> tuple[list[dict], list[dict]]:
     episodes: list[dict] = []
     campaigns: list[dict] = []
     for path in paths:
-        data = json.load(open(path))
+        data = json.load(open(path, encoding="utf-8"))
         if isinstance(data, dict):
             episodes += data.get("episodes", [])
             campaigns += data.get("campaigns", [])
