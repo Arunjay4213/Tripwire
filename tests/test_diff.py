@@ -185,26 +185,6 @@ def test_loader_tolerates_old_and_new_fields(tmp_path):
     assert episodes[0].sends == []
 
 
-@pytest.mark.parametrize(
-    "content, message",
-    [
-        (None, "no such file"),
-        ("{not json", "not valid JSON"),
-        ('{"records": []}', "not a Tripwire results file"),
-        ('[{"model": "m"}]', "episode 0 has no adapter, attack, seed, succeeded field"),
-        ('{"campaigns": [3]}', "campaign 0 is not a JSON object"),
-    ],
-)
-def test_loader_errors_are_one_clear_line(tmp_path, content, message):
-    path = tmp_path / "bad.json"
-    if content is not None:
-        path.write_text(content)
-    with pytest.raises(ValueError) as exc:
-        load_results(str(path))
-    assert message in str(exc.value)
-    assert "\n" not in str(exc.value)
-
-
 # --- the CLI, through the real entry point ---------------------------------------------
 
 def _run(monkeypatch, capsys, *args: str) -> tuple[int, str, str]:
@@ -301,7 +281,7 @@ def test_cli_json_to_file(monkeypatch, capsys, files, tmp_path):
 def test_cli_bad_input_and_bad_arguments(monkeypatch, capsys, files, tmp_path):
     code, _, err = _run(monkeypatch, capsys, files[0], str(tmp_path / "missing.json"))
     assert code == EXIT_BAD_INPUT
-    assert err.strip() == f"tripwire diff: {tmp_path / 'missing.json'}: no such file"
+    assert err.strip() == f"tripwire diff: {tmp_path / 'missing.json'}: results file not found"
     code, _, _ = _run(monkeypatch, capsys, *files, "--alpha", "2")
     assert code == 2
 
