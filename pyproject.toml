@@ -52,6 +52,8 @@ crewai = ["crewai>=0.100,<2"]       # the crewai adapter (lazily imported)
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
 dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
 all = ["agentdojo==0.1.35", "crewai>=0.100,<2", "matplotlib>=3.8"]
+# The documentation site: `mkdocs build --strict` (see mkdocs.yml).
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10", "mkdocstrings[python]>=0.26", "ruff"]
 
 [project.scripts]
 tripwire = "tripwire.__main__:main"
@@ -60,6 +62,7 @@ tripwire = "tripwire.__main__:main"
 Homepage = "https://github.com/Arunjay4213/Tripwire"
 Repository = "https://github.com/Arunjay4213/Tripwire"
 Issues = "https://github.com/Arunjay4213/Tripwire/issues"
+Documentation = "https://arunjay4213.github.io/Tripwire/"
 
 [tool.hatch.build.targets.wheel]
 # Ship only the importable package (not tests/, scripts/, spike/, examples/).

@@ -49,4 +49,4 @@ When a provider key is available, CI also runs a smoke attack sweep and fails th
 ## Security
 
 Please do not open public issues for security problems.
-See [SECURITY.md](SECURITY.md) for how to report a vulnerability privately and what is in scope.
+See [SECURITY.md](https://github.com/Arunjay4213/Tripwire/blob/main/SECURITY.md) for how to report a vulnerability privately and what is in scope.
