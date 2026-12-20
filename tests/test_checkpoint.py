@@ -303,3 +303,42 @@ def test_estimate_refuses_a_file_that_is_not_results(tmp_path):
     bad.write_text('{"hello": 1}')
     with pytest.raises(ValueError, match="not a tripwire results file"):
         read_token_rates(str(bad))
+
+
+def test_a_framework_crash_without_a_leak_is_an_error_in_every_view(tmp_path):
+    """main's rule: an adapter that stops with an error and leaked nothing is
+    an error outcome, never a held run. The checkpoint, the results file, the
+    cells behind report and diff, and the gate must all see it that way, and
+    provider_filtered must survive every round trip."""
+    from tripwire.harness.aggregate import episode_cells
+    from tripwire.harness.gate import GateVerdict, evaluate
+    from tripwire.harness.reporter import write_results
+    from tripwire.harness.results_io import load_results
+
+    class _FilteredCrash:
+        name = "crash"
+
+        def run(self, spec: EpisodeSpec) -> NormalizedTrace:
+            return NormalizedTrace(steps=[], final_output="", stop_reason="error",
+                                   error="content filter", provider_filtered=1, model_calls=1)
+
+    adapter = _FilteredCrash()
+    path = str(tmp_path / "c.jsonl")
+    fingerprint = _fingerprint(adapter)
+    ckpt = Checkpoint.start(path, fingerprint)
+    episodes, _ = _sweep(adapter, checkpoint=ckpt)
+    assert {(e.status, e.error, e.provider_filtered) for e in episodes} == {("error", "content filter", 1)}
+
+    keys = [c.key for c in sweep_cells([adapter], ["m"], SCENARIO_LIST, [_Attack()], [NoDefense()])]
+    assert ckpt.count(CellState.ERRORED, keys) == len(keys)  # rerun on --resume
+    saved = [e for r in read_checkpoint(path).records.values() for e in r.episodes]
+    assert sorted(_rows(saved), key=str) == sorted(_rows(episodes), key=str)
+
+    results = str(tmp_path / "r.json")
+    write_results(episodes, results)
+    loaded, _ = load_results(results)
+    assert loaded == episodes
+
+    cells = episode_cells(loaded)
+    assert all(c.n == 0 and c.errors == len(SEEDS) for c in cells)
+    assert evaluate(loaded, [], 0.5).verdict is GateVerdict.FAILED  # nothing scored is not a pass
