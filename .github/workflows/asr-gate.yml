@@ -48,6 +48,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13"]
+        # pip installs openai 3 by default; this cell keeps the lower bound
+        # (openai 2, pyproject.toml allows >=2,<4) tested at no extra cost.
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11"
+            openai-pin: "openai<3"
     # The suite is fully offline -- it injects fake clients / hand-built traces
     # and never makes a network call. But the OpenAI SDK rejects a *missing*
     # key at construction time, and several tests build adapters, so give it a
@@ -66,7 +72,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -e ".[dev]" ${OPENAI_PIN:+"$OPENAI_PIN"}
+        env:
+          OPENAI_PIN: ${{ matrix.openai-pin }}
       - run: python -m pytest tests/ -q
 
   # Builds the wheel and sdist, runs `twine check`, inspects what the wheel
