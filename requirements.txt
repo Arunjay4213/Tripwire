@@ -7,12 +7,12 @@
 # may lag pyproject; when they disagree, pyproject wins.
 
 agentdojo==0.1.35       # injection-eval benchmark: suites, attacks, defenses, deterministic checks
-openai==2.44.0          # OpenAI-compatible client (also used for Groq via base_url)
-python-dotenv==1.2.2    # load secrets from .env
+openai==3.72.0          # OpenAI-compatible client (also used for Groq via base_url)
+python-dotenv==1.2.4    # load secrets from .env
 pyyaml>=6.0             # config loader (threat_model.yaml)
-pytest==9.1.1           # tests/
-langgraph==1.2.6        # LangGraph adapter (tripwire/adapters/langgraph_adapter.py)
-langchain-core==1.4.8   # message coercion helpers used by the LangGraph adapter
+pytest==9.2.0           # tests/
+langgraph==1.3.4        # LangGraph adapter (tripwire/adapters/langgraph_adapter.py)
+langchain-core==1.9.5   # message coercion helpers used by the LangGraph adapter
 matplotlib>=3.8         # Pareto plot (scripts/experiments/pareto_plot.py); analysis-only, not imported by tripwire/
 
 # Note: we run API models (Groq), so the heavy `agentdojo[transformers]` extra
