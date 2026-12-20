@@ -16,14 +16,12 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 
 import tripwire.__main__ as cli
 from tests.fake_provider import FakeProvider
-
-REPO = Path(__file__).resolve().parents[1]
+from tests.subprocess_env import cli_env
 
 AGENT = '''
 import os, time
@@ -230,14 +228,15 @@ def test_ctrl_c_with_cells_in_flight_leaves_without_waiting_for_them(workdir, mo
         thread.join(timeout=30)  # let the abandoned cell finish before the next test
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no SIGINT for another process (Popen.send_signal(SIGINT) raises "
+           "ValueError); the in-process interrupt tests above cover the same logic there")
 def test_sigint_to_a_parallel_subprocess_stops_it_and_the_printed_command_resumes(workdir, provider):
     """A real Ctrl-C: SIGINT to `python -m tripwire --concurrency 2` while
     cells are in flight. The process must exit promptly with 130 and print a
     command that, run as is, finishes the sweep."""
-    env = {k: v for k, v in os.environ.items()
-           if not (k.endswith(("_API_KEY", "_MODEL", "_BASE_URL")) or k in ("MODEL", "STOP_AT_RUN"))}
-    env.update({"OPENAI_API_KEY": "fake-key", "OPENAI_BASE_URL": provider.base_url,
-                "PYTHON_DOTENV_DISABLED": "1", "PYTHONPATH": str(REPO), "RUN_DELAY": "0.15"})
+    env = cli_env(OPENAI_API_KEY="fake-key", OPENAI_BASE_URL=provider.base_url, RUN_DELAY="0.15")
     command = [sys.executable, "-m", "tripwire", "--config", "cfg.yaml", "--agent", "agent.py",
                "--output", "out.json", "--concurrency", "2"]
     proc = subprocess.Popen(command, cwd=workdir, env=env, stdout=subprocess.PIPE,

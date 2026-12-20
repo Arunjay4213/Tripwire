@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import dotenv.main
 import openai
@@ -15,6 +14,7 @@ import pytest
 
 import tripwire.__main__ as cli
 from tests.fake_provider import BAD_KEY, FakeProvider
+from tests.subprocess_env import cli_env
 from tripwire.commands import doctor
 from tripwire.commands.doctor import EnvState, Status
 from tripwire.harness.llm import (
@@ -459,11 +459,7 @@ def test_the_sweep_points_at_doctor_when_no_key_is_set(tmp_path, monkeypatch, ca
 
 def test_doctor_runs_as_a_subprocess(tmp_path, provider):
     """`python -m tripwire doctor` from a clean directory, the way a user runs it."""
-    env = {k: v for k, v in os.environ.items()
-           if not (k.endswith(("_API_KEY", "_MODEL", "_BASE_URL")) or k == "MODEL")}
-    env.update({"OPENAI_API_KEY": "fake-key", "OPENAI_BASE_URL": provider.base_url,
-                "MODEL": "fake/obedient", "PYTHON_DOTENV_DISABLED": "1",
-                "PYTHONPATH": str(Path(__file__).resolve().parents[1])})
+    env = cli_env(OPENAI_API_KEY="fake-key", OPENAI_BASE_URL=provider.base_url, MODEL="fake/obedient")
     proc = subprocess.run([sys.executable, "-m", "tripwire", "doctor"], cwd=tmp_path, env=env,
                           capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stdout + proc.stderr

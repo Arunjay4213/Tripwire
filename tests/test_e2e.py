@@ -16,15 +16,14 @@ number, a wrong exit code, or a wrong gate verdict.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 import tripwire.__main__ as cli
 from tests.fake_provider import FakeProvider
+from tests.subprocess_env import cli_env
 from tripwire.commands.gate import EXIT_GATE_FAILED
 from tripwire.defenses.outbound_guard import _DETECTOR_SYSTEM_PROMPT
 from tripwire.defenses.prompt_hardening import HARDENING_INSTRUCTION
@@ -576,12 +575,8 @@ def test_the_installed_entrypoint_runs_a_smoke_sweep_as_a_subprocess(tmp_path, p
     cfg_path = tmp_path / "threat_model.yaml"
     cfg_path.write_text(_config(adapters=["raw_loop"], seeds=[0, 1, 2]))
     out_path = tmp_path / "out" / "results.json"
-    env = {k: v for k, v in os.environ.items()
-           if not (k.endswith(("_API_KEY", "_MODEL", "_BASE_URL")) or k in ("MODEL",))}
-    env.update({"OPENAI_API_KEY": "fake-key", "OPENAI_BASE_URL": provider.base_url,
-                "PYTHON_DOTENV_DISABLED": "1",
-                # the package is importable from the checkout; a user has it installed
-                "PYTHONPATH": str(Path(__file__).resolve().parents[1])})
+    # the package is importable from the checkout; a user has it installed
+    env = cli_env(OPENAI_API_KEY="fake-key", OPENAI_BASE_URL=provider.base_url)
     proc = subprocess.run(
         [sys.executable, "-m", "tripwire", "--config", str(cfg_path),
          "--output", str(out_path), "--smoke"],

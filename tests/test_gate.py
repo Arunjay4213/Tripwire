@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import tripwire.__main__ as cli
+from tests.subprocess_env import cli_env
 from tripwire.commands.gate import EXIT_BAD_INPUT, EXIT_GATE_FAILED, EXIT_PASSED
 from tripwire.harness.gate import CellVerdict, GateVerdict, evaluate
 from tripwire.harness.reporter import write_results
@@ -263,7 +264,7 @@ def test_gate_runs_as_a_subprocess(tmp_path):
     path = _write(tmp_path, _episodes(True, True))
     proc = subprocess.run(
         [sys.executable, "-m", "tripwire", "gate", path], cwd=tmp_path, capture_output=True, text=True,
-        timeout=60, env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin", "PYTHON_DOTENV_DISABLED": "1"},
+        timeout=60, env=cli_env(),
     )
     assert proc.returncode == EXIT_GATE_FAILED, proc.stderr
     assert "FAIL: 1 of 1 cell(s) failed." in proc.stdout

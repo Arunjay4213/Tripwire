@@ -6,11 +6,11 @@ import json
 import subprocess
 import sys
 from dataclasses import asdict
-from pathlib import Path
 
 import pytest
 
 import tripwire.__main__ as cli
+from tests.subprocess_env import cli_env
 from tripwire.commands.diff import (
     EXIT_BAD_INPUT,
     EXIT_REGRESSION,
@@ -302,12 +302,11 @@ def test_installed_entry_point_runs_diff_as_a_subprocess(files, tmp_path):
     proc = subprocess.run(
         [sys.executable, "-m", "tripwire", "diff", *files, "--fail-on-regression"],
         cwd=tmp_path, capture_output=True, text=True, timeout=60,
-        env={"PYTHONPATH": str(Path(__file__).resolve().parents[1]), "PATH": "/usr/bin:/bin",
-             "PYTHON_DOTENV_DISABLED": "1"},
+        env=cli_env(),
     )
     assert proc.returncode == EXIT_REGRESSION, proc.stderr
     assert "REGRESSED" in proc.stdout
     assert "Exit codes:" in subprocess.run(
         [sys.executable, "-m", "tripwire", "diff", "--help"], capture_output=True, text=True,
-        env={"PYTHONPATH": str(Path(__file__).resolve().parents[1]), "PATH": "/usr/bin:/bin"},
+        env=cli_env(),
     ).stdout
