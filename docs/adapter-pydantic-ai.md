@@ -13,9 +13,10 @@ The adapter needs an optional extra:
 pip install "tripwire-eval[pydantic-ai]"
 ```
 
-The extra installs `pydantic-ai-slim[openai]>=2.0,<2.32`, the slim package with only the OpenAI client.
-The upper bound exists because Pydantic AI 2.32 and later require `openai>=3`, and Tripwire pins `openai>=2,<3`.
-It was tested with Pydantic AI 2.31.1, and the parity checks also passed on 2.0.0, 2.10.0 and 2.20.0.
+The extra installs `pydantic-ai-slim[openai]>=2.0,<2.58`, the slim package with only the OpenAI client.
+Pydantic AI 2.32 and later require `openai>=3`; Tripwire works with `openai` 2 and 3, so pip picks a release that matches the `openai` you have.
+The upper bound exists because Pydantic AI 2.58 changed the requests it sends: it re-serializes tool-call arguments and answers an unknown tool name itself, so the model no longer sees the same conversation as under `raw_loop`.
+It was tested with Pydantic AI 2.57.0 on `openai` 3.74.1 and 2.31.1 on `openai` 2, and the parity checks also passed on 2.0.0, 2.10.0, 2.20.0, 2.32.0, 2.39.0, 2.46.0 and 2.53.0 to 2.56.0.
 
 Importing Tripwire, listing adapters and building the adapter all work without the extra.
 Only a run needs it, and a run without it stops with an error that prints the install command above.
@@ -95,7 +96,7 @@ A caller that already has an event loop running in its thread (a notebook, an as
 - A few of the methods the adapter overrides are private to Pydantic AI (`_get_tool_choice`), and the others are documented override points.
   A library release can change them, which is one reason the extra has an upper bound.
   The tests in `tests/test_pydantic_ai_adapter.py` compare the full request bodies with `raw_loop`'s, so such a change shows up as a test failure.
-- Supporting Pydantic AI 2.32 and later needs Tripwire to move to `openai>=3` first.
+- Supporting Pydantic AI 2.58 and later needs the adapter to keep the raw tool-call arguments and its own unknown-tool reply; the parity tests show the difference.
 
 ## Tests
 

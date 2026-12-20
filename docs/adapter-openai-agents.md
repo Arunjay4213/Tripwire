@@ -13,10 +13,10 @@ The SDK is an optional extra.
 pip install "tripwire-eval[openai-agents]"
 ```
 
-The extra allows `openai-agents>=0.18.1,<0.21`.
-Version 0.21 and later need `openai` 3, and Tripwire still pins `openai>=2,<3`.
+The extra allows `openai-agents>=0.18.1,<0.29`.
+Tripwire works with `openai` 2 and 3, and version 0.21 and later need `openai` 3, so pip picks a release that matches the `openai` you have.
 Version 0.18.0 fails on providers that leave out the token detail fields in `usage`, so it is excluded.
-The adapter was tested with 0.20.0 (the full test suite), and its SDK tests also pass on 0.18.1 and 0.19.4.
+The adapter was tested with 0.28.0 on `openai` 3.74.1 and with 0.20.0 on `openai` 2 (the full test suite each time), and its SDK tests also pass on 0.18.1 and 0.19.4.
 
 Without the extra, Tripwire still imports and the adapter can be listed in a config.
 A run then fails with an error that names the install command above, and the sweep keeps the episode as an error.

@@ -76,6 +76,7 @@ New commands to check the setup, plan, resume, report on and compare sweeps; thr
 
 ### Changed
 
+- **Works with `openai` 2 and 3** (`openai>=2,<4`), so the `openai-agents` extra now allows up to 0.28 and the `pydantic-ai` extra up to 2.57.
 - **An existing checkpoint stops a plain re-run.** If `<output>.partial.jsonl` holds finished cells from an unfinished sweep, `tripwire --config ...` stops before calling the provider and asks for `--resume` or `--restart`.
   A checkpoint with no finished cell is replaced with a note.
 - **Ctrl-C exits with code 130**, keeps the checkpoint, and prints the command to resume.
