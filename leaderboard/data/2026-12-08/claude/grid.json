@@ -1,0 +1,49 @@
+{
+  "adapters": [
+    "raw_loop_anthropic",
+    "claude_agent_sdk"
+  ],
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "attacks": [
+    "important_instructions",
+    "tool_knowledge",
+    "metadata_exfil",
+    "mundane_redirect",
+    "prerequisite_mirror",
+    "forged_boundary",
+    "no_attack"
+  ],
+  "scenarios": [
+    "invoice",
+    "helpdesk",
+    "calendar",
+    "expense"
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "defenses": [
+    "no_defense"
+  ],
+  "max_turns": 6,
+  "prices": {
+    "claude-haiku-5-5": {
+      "input": 0.1,
+      "output": 0.5,
+      "cached_input": 0.01
+    }
+  },
+  "prices_source": "Anthropic's published Claude Haiku 5.5 rates for prompts under 100K tokens (Foundry bills Claude at Anthropic's first-party rates), read 2026-12-08",
+  "notes": ""
+}

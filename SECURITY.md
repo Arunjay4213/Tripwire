@@ -3,8 +3,8 @@
 ## Supported versions
 
 Tripwire is pre-1.0 and released from `main`.
-Security fixes land in the latest release on PyPI (`tripwire-eval`), currently the `0.3.x` series.
-Older minor versions (`0.2.x` and earlier) do not get fixes; upgrade to the latest release.
+Security fixes land in the latest release on PyPI (`tripwire-eval`), currently the `0.4.x` series.
+Older minor versions (`0.3.x` and earlier) do not get fixes; upgrade to the latest release.
 
 ## Reporting a vulnerability
 

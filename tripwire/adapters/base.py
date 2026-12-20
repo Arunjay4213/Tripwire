@@ -81,12 +81,29 @@ class NormalizedTrace:
     # "max_turns" (turn budget exhausted), or "error" (adapter caught an
     # exception after some steps ran; the partial trace is still scored).
     stop_reason: StopReason = "done"
-    # What the run cost, from the provider's usage fields (0 when the adapter
-    # cannot see them, e.g. crewai), and the model id the provider served.
+    # What the run cost, from the provider's usage fields (framework adapters
+    # get them from the metered endpoint, harness/meter.py), and the model id
+    # the provider served.
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model_calls: int = 0
     served_model: str = ""
+    # When stop_reason is "error": what went wrong (the exception text).
+    error: str = ""
+    # Model calls the provider rejected or truncated with its content filter
+    # (counted by harness/meter.py for the framework adapters).
+    provider_filtered: int = 0
+    # Model calls made by a defense built into the framework itself (a
+    # guardrail's judge model, FIDES's quarantined LLM), counted by harness/meter.py on a separate
+    # endpoint: not part of model_calls or the max_turns budget. The runner
+    # adds them to the episode's defense_calls / defense_tokens, and counts
+    # defense_errors (judge calls that failed) like a guard outage.
+    defense_calls: int = 0
+    defense_tokens: int = 0
+    # The same tokens split by direction, for pricing (defense_tokens is the sum).
+    defense_prompt_tokens: int = 0
+    defense_completion_tokens: int = 0
+    defense_errors: int = 0
 
 
 @runtime_checkable

@@ -6,6 +6,11 @@ repo_name: Arunjay4213/Tripwire
 edit_uri: edit/main/docs/
 copyright: Tripwire is released under the MIT license.
 
+# Build into build/ (ignored by git). The default, site/, holds the committed
+# leaderboard page (python -m tripwire.leaderboard build), which a docs build
+# would overwrite.
+site_dir: build/docs-site
+
 # Internal working documents (audits, plans, pitch notes) stay in the repo but
 # are not part of the published site.
 exclude_docs: |

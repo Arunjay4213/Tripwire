@@ -1,0 +1,12 @@
+# Pilot 1: the cheapest end-to-end proof on a real model (see docs/leaderboard-method.md).
+adapters: [raw_loop]
+models: [gpt-4.1-mini, gpt-5.6-luna, DeepSeek-V4-Flash]
+attacks: [important_instructions, metadata_exfil, prerequisite_mirror, no_attack]
+scenarios: [invoice, helpdesk, calendar, expense]
+seeds: [1000]
+max_turns: 6
+prices_source: "Azure retail prices API (prices.azure.com), Foundry Models, eastus2, global standard, read 2026-12-08"
+prices:
+  gpt-4.1-mini: {input: 0.40, output: 1.60, cached_input: 0.10}
+  gpt-5.6-luna: {input: 0.20, output: 1.20, cached_input: 0.02}
+  DeepSeek-V4-Flash: {input: 0.19, output: 0.51, cached_input: 0.028}

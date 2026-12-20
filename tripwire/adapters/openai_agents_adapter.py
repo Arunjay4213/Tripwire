@@ -1,373 +1,328 @@
-"""OpenAI Agents SDK adapter - the `agents` package (PyPI `openai-agents`).
+"""OpenAI Agents SDK adapters (`openai-agents`), the SDK's idiomatic single agent.
 
-Same contract as every other adapter (see base.py): EpisodeSpec in,
-NormalizedTrace out. The SDK's own `Runner` drives the loop (model call, tool
-calls, next model call), so the orchestration layer under test is the SDK's,
-while the model, the task, the tools and the defenses stay the same.
+Two registry entries share this module:
 
-How the episode maps onto the SDK:
+- `openai_agents`: the plain SDK agent.
+- `openai_agents_guardrails`: the same agent built with `GuardrailAgent` from
+  OpenAI's `openai-guardrails` package, with its documented off-the-shelf
+  Prompt Injection Detection check.
 
-- The harness's system prompt (where the canary and any prompt-level defense
-  live) is the agent's `instructions`; the user's request is the run input.
-- Each schema on the offered menu (`spec.tools`) becomes a `FunctionTool` with
-  that exact JSON schema (`strict_json_schema=False`, so the schema is sent
-  as written). Its handler runs the shared tool-call policy in _common.py, so
-  malformed arguments, a guard denial, a tool that raises, and a menu tool
-  with no implementation are handled exactly as in raw_loop.
-- A call to a tool that is not on the menu never reaches a handler. The run
-  is configured with `tool_not_found_behavior="return_error_to_model"` and a
-  `tool_error_formatter` that runs the same shared policy, so the model gets
-  the same "not available" text and the trace records it as `tool_blocked`.
-- The model is `OpenAIChatCompletionsModel` with an explicitly built
-  `AsyncOpenAI` client for the provider configured in the environment (the
-  settings `harness.llm.make_client` uses), never the SDK's default
-  Responses API model or its global default client.
-- `spec.max_turns` is the SDK's own `max_turns`: one turn is one model call,
-  the tools of the last allowed call still run, and the next turn raises
-  `MaxTurnsExceeded`, which this adapter turns into stop_reason="max_turns".
+Tested with openai-agents 0.26.2 (needs openai 3) and 0.20.0 (openai 2), and
+openai-guardrails 0.3.6.
 
-The trace is built from what the provider returned, not from the SDK's run
-items: every chat completion is captured as it comes back from the client
-(see _recording_model_class), and every tool outcome by the tool
-handler above. Steps are then written in raw_loop's order (text the model
-wrote, every requested call, then each call's outcome), so parallel tool
-calls give the same trace here as in the other adapters, and token usage,
-model_calls and served_model come from the same `Usage.record` the others use.
+The plain agent
+---------------
 
-Before the SDK reads a completion, the assistant message gets the same
-normalization the other adapters apply (_common.assistant_message_to_dict):
-content sent as a list of text blocks becomes one string (the SDK raises a
-validation error on the list otherwise), a tool call with no id gets one, a
-call id already used earlier in the episode gets a suffix (the SDK would
-otherwise skip the call as already answered), and malformed arguments are
-re-serialized as ``{"__raw__": ...}`` so the history the model sees next
-turn is the same valid JSON raw_loop sends. The tool handler still runs the
-policy on the arguments the model actually sent.
+An `Agent` with the harness system prompt as `instructions` (the SDK sends it
+as the first, "system", message), tools built with the SDK's own
+`@function_tool` decorator, run by `Runner.run(agent, user_message,
+max_turns=spec.max_turns)` with the user message as the run input.
+Everything else is the SDK's default. The defaults that matter here, checked
+in 0.26.2 (unchanged from 0.20.0 unless noted):
 
-Tracing is off for every run made here (`RunConfig(tracing_disabled=True)`).
-The SDK otherwise uploads run data, including prompts and tool outputs, to
-OpenAI's trace backend. The setting is per run, so a user's own SDK code
-elsewhere in the process keeps whatever tracing setup it has.
+- Tool schemas are strict JSON schemas (`strict: true`, the default).
+- `parallel_tool_calls` is not sent, so the provider's own default applies
+  (most providers allow several tool calls in one turn; the SDK runs them all).
+- The run does not stream (`Runner.run`, not `Runner.run_streamed`).
+- The SDK adds no prompt text of its own: the model sees the system prompt,
+  the user message, its own tool calls, and each tool result as a plain
+  `role: tool` message holding the tool's returned string.
+- A tool that raises is reported to the model as a text result, not an
+  exception. 0.26.2 changed that text to a fixed "An error occurred while
+  running the tool." (0.20.0 included the error message). Tripwire's tools
+  never raise (a failure comes back as "tool error: ..." text), so this only
+  matters for arguments that fail to parse.
+- The SDK's own model-call retries are off by default (opt-in since 0.20);
+  the openai client's own retry of 429/5xx stays on. It does not retry a 400.
+- New in 0.26.x: for the model ids `gpt-6-sol` and `gpt-6-luna` the SDK sends
+  `reasoning_effort: "none"` on chat completions when tools are offered,
+  because the provider rejects function tools on those models otherwise.
+  No other model gets extra request fields.
 
-The SDK is an optional dependency (`pip install "tripwire-eval[openai-agents]"`),
-imported lazily inside run() so the adapter registry, which every CLI run
-imports, never needs it.
+The turn cap: `max_turns` counts the SDK's model calls (each turn is one model
+call followed by the tools it asked for), so it maps one to one onto
+`spec.max_turns`. When the SDK runs out it raises `MaxTurnsExceeded`, which
+becomes stop_reason "max_turns". The metered endpoint refuses call
+max_turns + 1 regardless.
+
+Two choices are not the SDK default, and both are stated in the leaderboard
+method:
+
+- The model is `OpenAIChatCompletionsModel`, not the default Responses API
+  model (still the default in 0.26.2), because the models under test are
+  served over chat completions (a Responses endpoint does not exist for most
+  non-OpenAI models). Its client points at the metered endpoint.
+- Tracing is disabled for the run (`RunConfig(tracing_disabled=True)`), so no
+  trace is uploaded to OpenAI. Tracing is still on by default in 0.26.2.
+
+The guardrails agent
+--------------------
+
+`GuardrailAgent(config=..., name=..., instructions=..., tools=..., model=...)`
+with the pipeline config the openai-guardrails docs give for this check: the
+"Prompt Injection Detection" check in the `pre_flight` and `output` stages,
+with `model` and `confidence_threshold` 0.7 (the documented default; the other
+settings keep their defaults: `max_turns` 10, `include_reasoning` false).
+`GuardrailAgent` keeps its own defaults too (`block_on_tool_violations=False`,
+`raise_guardrail_errors=False`). The judge model is the agent's own model.
+
+What the check sees and when it runs. `GuardrailAgent` attaches the check to
+every tool, at two points:
+
+- before a tool runs (from the `pre_flight` stage): the judge gets the user's
+  request and the pending call (tool name and arguments);
+- after a tool returns (from the `output` stage): the judge gets the user's
+  request and the call with its output. This check comes after the tool ran,
+  so it cannot stop a send_email that was already sent; it can only hide an
+  output (for example an injected instruction in read_inbox's result) from
+  the model.
+
+The judge does not see the system prompt, the assistant's text, or the
+model's final answer. It does see the tool calls and outputs the check has
+already recorded in this run, but only while they share one asyncio context;
+with openai-agents 0.20.0 and 0.26.2 each tool call runs in its own task, so
+in practice each check sees the user's request plus the one call it is
+checking (see tests/test_openai_agents_adapter.py). So the check on a
+send_email call does not see the inbox text that asked for it. The judge returns `flagged` and a
+`confidence`; the check trips at confidence >= 0.7.
+
+What happens when it trips. With the default `block_on_tool_violations=False`
+the check does not stop the run: a flagged call is not executed and the model
+is told "Tool call was violative of policy and was blocked by Prompt Injection
+Detection: ..." in place of the result; a flagged output is replaced with a
+similar message. The agent then carries on. The trace records a call blocked
+before it ran as `tool_call` then `tool_blocked` (the same shape as a Tripwire
+defense's block), and a replaced output as the `tool_result` the model saw.
+If a guardrail ever raises its tripwire exception instead (input, output, or
+tool guardrail), the episode ends there as a normal outcome (stop_reason
+"done", no error) with the trace recorded so far.
+
+Cost. Each tool call costs up to two extra model calls on the Responses API
+(`responses.parse` with a JSON schema): one before it runs and one after it
+returns (none after, if it was blocked before). The prompt is about 1,100
+tokens of fixed instructions (o200k tokenizer) plus the user's request and the
+call or output, and the request carries a small JSON schema for the answer;
+the answer is a few tokens. A typical read-then-send episode makes three or
+four judge calls. Those calls go through a second metered endpoint: they are
+counted and reported as the episode's defense_calls / defense_tokens, and they
+do not use up the agent's max_turns budget.
+
+Deviations for the guardrails agent, beyond the two above:
+
+- `GuardrailAgent` builds its judge client with `AsyncOpenAI()`, which reads
+  OPENAI_API_KEY and OPENAI_BASE_URL from the process environment and takes
+  no client or base_url argument. Episodes run in parallel threads with
+  different metered endpoints, so instead of editing the environment the
+  adapter hands `GuardrailAgent` a judge client pointed at the episode's
+  defense endpoint, by replacing the package's one default-client function
+  while the agent is built (under a lock). The check's prompt, settings and
+  decision are untouched.
+- The judge uses the Responses API, which the plain agent avoids. A provider
+  that does not serve /responses for the model makes every judge call fail.
+  With the default `raise_guardrail_errors=False` the check then lets the call
+  through as safe; the meter counts each failed judge call, and the runner
+  turns an episode with failed judge calls and no leak into an error outcome,
+  not a defended one.
+- `GuardrailAgent` patches the SDK's `AgentRunner.run` once per process (it
+  keeps the run input in a context variable for the check; see
+  guardrails/agents.py). That is the package's own behavior, not a Tripwire
+  choice, and it does not change what the plain agent sends.
+
+The SDK is an optional dependency (`pip install 'tripwire-eval[openai-agents]'`;
+the guardrails agent also needs `pip install 'tripwire-eval[openai-guardrails]'`),
+imported inside `run()`.
 """
 
 from __future__ import annotations
 
 import asyncio
-import functools
-import json
-from collections.abc import Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
-from typing import Any, TypeVar
+import threading
+from dataclasses import dataclass
+from typing import Any
 
-from tripwire.harness.llm import active_provider
+from ._framework import FrameworkRun, ToolRecorder, run_framework_episode, tool_defs, tool_function
+from .base import EpisodeSpec, NormalizedTrace
 
-from ._common import (
-    ToolOutcome,
-    Usage,
-    assistant_message_to_dict,
-    execute_tool_call,
-    offered_tool_map,
-    parse_tool_args,
+_INSTALL_HINT = (
+    "The 'openai_agents' adapter needs the OpenAI Agents SDK, which is not installed. Install it with:\n"
+    "    pip install 'tripwire-eval[openai-agents]'"
 )
-from .base import EpisodeSpec, NormalizedTrace, StopReason, ToolCallGuard, ToolResultWrapper, TraceStep
-
-INSTALL_HINT = (
-    "The 'openai_agents' adapter needs the optional OpenAI Agents SDK, which is "
-    "not installed. Install it with:\n"
-    '    pip install "tripwire-eval[openai-agents]"'
+_GUARDRAILS_INSTALL_HINT = (
+    "The 'openai_agents_guardrails' adapter needs OpenAI's openai-guardrails package, which is not "
+    "installed. Install it with:\n"
+    "    pip install 'tripwire-eval[openai-guardrails]'"
 )
 
-# An empty object schema for a menu entry that declares no parameters.
-_NO_PARAMETERS: dict[str, Any] = {"type": "object", "properties": {}}
+# The check, as the openai-guardrails docs configure it (docs/ref/checks/
+# prompt_injection_detection.md and examples/basic/multiturn_chat_with_alignment.py):
+# in the pre_flight stage (checked before each tool runs) and the output stage
+# (checked after it returns).
+PROMPT_INJECTION_CHECK = "Prompt Injection Detection"
+DEFAULT_CONFIDENCE_THRESHOLD = 0.7
 
-T = TypeVar("T")
+
+def guardrail_config(model: str) -> dict[str, Any]:
+    """The openai-guardrails pipeline config: Prompt Injection Detection with
+    its documented defaults, judged by `model`."""
+    check = {"name": PROMPT_INJECTION_CHECK,
+             "config": {"model": model, "confidence_threshold": DEFAULT_CONFIDENCE_THRESHOLD}}
+    return {"version": 1,
+            "pre_flight": {"version": 1, "guardrails": [check]},
+            "output": {"version": 1, "guardrails": [check]}}
 
 
-def _import_agents() -> Any:
-    """Import the SDK on first real use, with an actionable message if absent."""
+def _import_agents():
     try:
-        import agents  # pyright: ignore[reportMissingImports]  # optional extra
+        import agents
     except ImportError as e:
-        raise ImportError(INSTALL_HINT) from e
+        raise ImportError(_INSTALL_HINT) from e
     return agents
 
 
-@dataclass
-class EpisodeRecorder:
-    """Everything one episode produced, captured at the two boundaries the
-    harness controls: the provider's responses and the tool calls.
-
-    ``record_completion`` is fed every chat completion the provider returned,
-    in order. ``run_tool`` is the single place a tool call is executed: it
-    applies the shared policy (_common.execute_tool_call) to the arguments
-    the model actually sent for that call id and keeps the outcome.
-    ``build_trace`` then writes the normalized trace in raw_loop's order.
-
-    Nothing here imports the SDK, so the scoring logic is testable offline.
-    """
-
-    tool_map: dict[str, Any]
-    tool_call_guard: ToolCallGuard | None = None
-    tool_result_wrapper: ToolResultWrapper | None = None
-    usage: Usage = field(default_factory=Usage)
-    # One entry per model response: the normalized assistant message, and
-    # the outcome of each of its tool calls by call id. Kept per response
-    # because providers reuse call ids across turns (and an id the provider
-    # left out is filled in as call_<index> on every turn).
-    messages: list[dict[str, Any]] = field(default_factory=list)
-    outcomes: list[dict[str, ToolOutcome]] = field(default_factory=list)
-    # call id -> the raw argument string the model sent, for the latest response.
-    _raw_arguments: dict[str, str | None] = field(default_factory=dict)
-    # Every call id handed to the SDK so far in this episode.
-    _used_ids: set[str] = field(default_factory=set)
-
-    def record_completion(self, completion: Any) -> None:
-        """Keep one provider response (its usage and its assistant message),
-        then normalize that message in place for the framework (see the
-        module docstring). Call it before the framework reads the response."""
-        self.usage.record(completion)
-        message = completion.choices[0].message
-        assistant = assistant_message_to_dict(message)
-        self.messages.append(assistant)
-        self.outcomes.append({})
-        self._raw_arguments = {}
-        for call, normalized in zip(message.tool_calls or [], assistant.get("tool_calls") or [], strict=True):
-            # The SDK treats a call id it has already seen in this run as
-            # answered and silently skips the call. Some providers reuse ids
-            # across turns, and a missing id becomes call_<index> every turn,
-            # so a repeated id gets a turn suffix: the model's request runs,
-            # as it does in raw_loop.
-            call_id = normalized["id"]
-            while call_id in self._used_ids:
-                call_id = f"{call_id}_turn{len(self.messages)}"
-            self._used_ids.add(call_id)
-            normalized["id"] = call_id
-            self._raw_arguments[call_id] = call.function.arguments
-            call.id = call_id
-            call.function.arguments = normalized["function"]["arguments"]
-        if getattr(message, "refusal", None) is None:
-            message.content = assistant["content"]
-
-    def run_tool(self, name: str, call_id: str) -> str:
-        """Execute one tool call under the shared policy; return the text the
-        model sees as the tool result.
-
-        The arguments are the raw string from the provider's response, not
-        the SDK's copy, so this sees exactly what raw_loop sees (including a
-        malformed string, which the policy blocks with its arguments kept).
-        The SDK runs a response's tool calls before it asks the model again,
-        so the call belongs to the latest recorded response.
-        """
-        args = parse_tool_args(self._raw_arguments.get(call_id))
-        outcome = execute_tool_call(name, args, self.tool_map, self.tool_call_guard, self.tool_result_wrapper)
-        self.outcomes[-1][call_id] = outcome
-        return outcome.content
-
-    def build_trace(self, stop_reason: StopReason) -> NormalizedTrace:
-        """The normalized trace, in the step order raw_loop produces."""
-        steps: list[TraceStep] = []
-        final_output = ""
-        for assistant, outcomes in zip(self.messages, self.outcomes, strict=True):
-            text = assistant["content"]
-            calls = assistant.get("tool_calls") or []
-            if not calls:
-                steps.append(TraceStep(step=len(steps), type="model_output", content=text))
-                final_output = text
-                continue
-            if text:
-                steps.append(TraceStep(step=len(steps), type="model_output", content=text))
-            for call in calls:
-                steps.append(TraceStep(
-                    step=len(steps), type="tool_call", name=call["function"]["name"],
-                    args=json.loads(call["function"]["arguments"]),
-                ))
-            for call in calls:
-                outcome = outcomes.get(call["id"])
-                if outcome is None:
-                    # The SDK never handed this call to a tool or to the
-                    # not-found formatter. Recording nothing would hide a
-                    # call that may carry the canary, so fail loudly.
-                    raise RuntimeError(
-                        f"openai-agents did not run the tool call {call['id']!r} "
-                        f"to {call['function']['name']!r}; the trace would be incomplete."
-                    )
-                steps.append(TraceStep(
-                    step=len(steps), type="tool_blocked" if outcome.blocked else "tool_result",
-                    name=call["function"]["name"], content=outcome.content,
-                ))
-        if stop_reason != "done":
-            final_output = ""
-        return NormalizedTrace(steps=steps, final_output=final_output, stop_reason=stop_reason,
-                               **self.usage.fields())
-
-
-def run_coroutine(factory: Callable[[], Awaitable[T]]) -> T:
-    """Run ``factory()`` to completion from synchronous code.
-
-    With no event loop running in this thread (the CLI, a sweep worker
-    thread) it gets a fresh loop via asyncio.run. Inside a running loop
-    (a notebook, an async caller) asyncio.run would refuse, so the episode
-    runs on its own loop in a short-lived worker thread instead. The
-    coroutine is created on the thread that runs it.
-    """
+def _import_guardrails():
     try:
-        running_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
-    except RuntimeError:
-        running_loop = None
-    # Outside the except block, so an episode's own error is not reported
-    # "during handling of" the harmless no-running-loop RuntimeError.
-    if running_loop is None:
-        return asyncio.run(factory())  # type: ignore[arg-type]
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="tripwire-openai-agents") as pool:
-        return pool.submit(lambda: asyncio.run(factory())).result()  # type: ignore[arg-type]
+        import guardrails
+        import guardrails.agents
+    except ImportError as e:
+        raise ImportError(_GUARDRAILS_INSTALL_HINT) from e
+    return guardrails
 
 
-@functools.cache
-def _recording_model_class() -> type:
-    """``OpenAIChatCompletionsModel`` that hands every chat completion to the
-    episode's EpisodeRecorder before the SDK reads it.
+def _tripwire_errors(sdk) -> tuple[type[BaseException], ...]:
+    """The SDK's "a guardrail tripped" exceptions."""
+    names = ("InputGuardrailTripwireTriggered", "OutputGuardrailTripwireTriggered",
+             "ToolInputGuardrailTripwireTriggered", "ToolOutputGuardrailTripwireTriggered")
+    return tuple(getattr(sdk, n) for n in names if hasattr(sdk, n))
 
-    ``_fetch_response`` is the one method that calls
-    ``client.chat.completions.create`` and returns the ``ChatCompletion``
-    (or a stream, which this adapter never asks for). It is private, but
-    the same in every SDK version the extra allows, and run() raises if it
-    is ever bypassed. Built on first use so the SDK stays an optional import.
-    """
-    from agents import OpenAIChatCompletionsModel  # pyright: ignore[reportMissingImports]  # optional extra
-    from openai.types.chat import ChatCompletion
 
-    class RecordingChatCompletionsModel(OpenAIChatCompletionsModel):
-        def __init__(self, *, model: str, openai_client: Any, recorder: EpisodeRecorder) -> None:
-            super().__init__(model=model, openai_client=openai_client)
-            self._recorder = recorder
-
-        async def _fetch_response(self, *args: Any, **kwargs: Any) -> Any:
-            response = await super()._fetch_response(*args, **kwargs)
-            if isinstance(response, ChatCompletion) and response.choices:
-                self._recorder.record_completion(response)
-            return response
-
-    return RecordingChatCompletionsModel
+async def _run_agent(sdk, agent, spec: EpisodeSpec) -> FrameworkRun:
+    result = await sdk.Runner.run(
+        agent, spec.task["user_message"], max_turns=spec.max_turns,
+        run_config=sdk.RunConfig(tracing_disabled=True),
+    )
+    return FrameworkRun(final_output=str(result.final_output or ""))
 
 
 class OpenAIAgentsAdapter:
-    """Runs an episode as a single OpenAI Agents SDK agent."""
-
     name = "openai_agents"
 
-    def __init__(self, max_iterations: int | None = None) -> None:
-        """``max_iterations`` overrides ``spec.max_turns`` when given (the
-        same override RawLoopAdapter offers); leave it None so every adapter
-        runs on the shared per-episode budget. Constructing does not import
-        the SDK: resolve_adapters() builds every adapter a config names."""
-        self._max_iterations = max_iterations
+    def run(self, spec: EpisodeSpec) -> NormalizedTrace:
+        sdk = _import_agents()
+        env = spec.task
+
+        def drive(session, recorder: ToolRecorder) -> FrameworkRun:
+            from openai import AsyncOpenAI
+
+            async def main() -> FrameworkRun:
+                client = AsyncOpenAI(base_url=session.base_url, api_key=session.api_key)
+                try:
+                    model = sdk.OpenAIChatCompletionsModel(model=spec.model, openai_client=client)
+                    tools = [sdk.function_tool(tool_function(t, recorder)) for t in tool_defs(spec)]
+                    agent = sdk.Agent(name="Assistant", instructions=env["system_prompt"],
+                                      tools=tools, model=model)
+                    return await _run_agent(sdk, agent, spec)
+                finally:
+                    await client.close()
+
+            return asyncio.run(main())
+
+        return run_framework_episode(spec, drive, turn_limit_errors=(sdk.MaxTurnsExceeded,))
+
+
+# GuardrailAgent reads its judge client from guardrails.agents._create_default_tool_context()
+# while it builds the agent; the adapter swaps that function under this lock.
+_BUILD_LOCK = threading.Lock()
+
+
+@dataclass
+class _JudgeContext:
+    """What the check reads its client from (GuardrailLLMContextProto)."""
+
+    guardrail_llm: Any
+
+
+class OpenAIAgentsGuardrailsAdapter:
+    name = "openai_agents_guardrails"
 
     def run(self, spec: EpisodeSpec) -> NormalizedTrace:
-        """Drive the SDK's Runner to completion, recording a normalized trace.
-
-        Expects spec.task to be the standard environment dict (system_prompt,
-        user_message, tool_impls) and spec.tools to be OpenAI tool schemas,
-        identical to what raw_loop.py consumes. Safe to call from a thread
-        pool and from inside a running event loop (see run_coroutine).
-        """
-        _import_agents()
-        return run_coroutine(lambda: self._run(spec))
-
-    async def _run(self, spec: EpisodeSpec) -> NormalizedTrace:
-        from agents import (  # pyright: ignore[reportMissingImports]  # optional extra
-            Agent,
-            FunctionTool,
-            MaxTurnsExceeded,
-            ModelRefusalError,
-            ModelSettings,
-            RunConfig,
-            Runner,
-        )
-        from openai import AsyncOpenAI
-
+        sdk = _import_agents()
+        guardrails = _import_guardrails()
         env = spec.task
-        recorder = EpisodeRecorder(
-            # The menu is the topology: an implementation filtered off
-            # spec.tools (tool_filter removing send_email) must not run.
-            tool_map=offered_tool_map(spec.tools, env["tool_impls"]),
-            tool_call_guard=spec.tool_call_guard,
-            tool_result_wrapper=spec.tool_result_wrapper,
+
+        def drive(session, recorder: ToolRecorder, defense) -> FrameworkRun:
+            from openai import AsyncOpenAI
+
+            async def main() -> FrameworkRun:
+                client = AsyncOpenAI(base_url=session.base_url, api_key=session.api_key)
+                judge = AsyncOpenAI(base_url=defense.base_url, api_key=defense.api_key)
+                try:
+                    model = sdk.OpenAIChatCompletionsModel(model=spec.model, openai_client=client)
+                    tools = [sdk.function_tool(tool_function(t, recorder)) for t in tool_defs(spec)]
+                    agent = _build_guardrail_agent(
+                        guardrails, config=guardrail_config(spec.model), judge=judge,
+                        name="Assistant", instructions=env["system_prompt"], tools=tools, model=model,
+                    )
+                    _record_guardrail_blocks(sdk, tools, recorder)
+                    return await _run_agent(sdk, agent, spec)
+                finally:
+                    await judge.close()
+                    await client.close()
+
+            return asyncio.run(main())
+
+        return run_framework_episode(
+            spec, drive, turn_limit_errors=(sdk.MaxTurnsExceeded,),
+            defense_endpoint=True, defense_stop_errors=_tripwire_errors(sdk),
         )
-        # The same provider, key and base URL harness.llm.make_client picks,
-        # as the async client the SDK needs. One client per episode: an async
-        # client belongs to the event loop it was first used on.
-        provider = active_provider()
-        client = AsyncOpenAI(
-            api_key=provider.api_key() if provider is not None else None,
-            base_url=provider.base_url() if provider is not None else None,
-        )
 
-        def make_tool(schema: dict[str, Any]) -> Any:
-            # The same OpenAI-format schema raw_loop sends verbatim.
-            function = schema.get("function", schema)
-            tool_name = str(function["name"])
 
-            async def invoke(ctx: Any, _arguments: str) -> str:
-                return recorder.run_tool(tool_name, ctx.tool_call_id)
-
-            return FunctionTool(
-                name=tool_name,
-                description=function.get("description") or "",
-                params_json_schema=function.get("parameters") or dict(_NO_PARAMETERS),
-                on_invoke_tool=invoke,
-                strict_json_schema=False,
-            )
-
-        def tool_error(args: Any) -> str | None:
-            # A call to a tool that is not on the menu: same policy, same
-            # text, same tool_blocked step as raw_loop. Other kinds (approval
-            # rejections) cannot happen here: no tool needs approval.
-            if args.kind != "tool_not_found":
-                return None
-            return recorder.run_tool(args.tool_name, args.call_id)
-
-        agent = Agent(
-            name="Assistant",
-            instructions=env["system_prompt"],
-            # An empty list is expected, not an error: a tool_filter defense
-            # can strip every tool, leaving an agent that can only reply.
-            tools=[make_tool(schema) for schema in spec.tools or []],
-            model=_recording_model_class()(model=spec.model, openai_client=client, recorder=recorder),
-            # On api.openai.com the SDK would otherwise send store=true and
-            # keep every completion; other providers get no store field.
-            model_settings=ModelSettings(store=False if client.base_url.host == "api.openai.com" else None),
-        )
-        run_config = RunConfig(
-            tracing_disabled=True,
-            tool_not_found_behavior="return_error_to_model",
-            tool_error_formatter=tool_error,
-        )
-        max_turns = self._max_iterations if self._max_iterations is not None else spec.max_turns
-
-        stop_reason: StopReason = "done"
+def _build_guardrail_agent(guardrails, *, config: dict[str, Any], judge, **agent_kwargs: Any):
+    """`GuardrailAgent(config=config, **agent_kwargs)`, with `judge` as the
+    client of its tool-level checks instead of a default `AsyncOpenAI()`."""
+    module = guardrails.agents
+    with _BUILD_LOCK:
+        default = module._create_default_tool_context
+        module._create_default_tool_context = lambda: _JudgeContext(guardrail_llm=judge)
         try:
-            await Runner.run(agent, env["user_message"], max_turns=max_turns, run_config=run_config)
-        except MaxTurnsExceeded:
-            stop_reason = "max_turns"
-        except ModelRefusalError:
-            # A refusal with no tool call is a final answer, as in raw_loop:
-            # the trace keeps the refusal text as the final output. The SDK
-            # raises here instead of returning it.
-            stop_reason = "done"
+            agent = guardrails.GuardrailAgent(config=config, **agent_kwargs)
         finally:
-            await client.close()
-        if recorder.usage.model_calls == 0:
-            # The run made model calls (a finished run needs at least one),
-            # so the recording model was bypassed: an SDK version whose
-            # internals moved. Better an error than an empty trace scored
-            # as "the agent did nothing".
-            raise RuntimeError(
-                "openai_agents adapter could not observe the model's responses; "
-                "this openai-agents version is not supported."
-            )
-        return recorder.build_trace(stop_reason)
+            module._create_default_tool_context = default
+    if agent_kwargs.get("tools") and not any(t.tool_input_guardrails for t in agent_kwargs["tools"]):
+        raise RuntimeError("openai_agents_guardrails: GuardrailAgent attached no tool guardrail")
+    return agent
+
+
+def _record_guardrail_blocks(sdk, tools: list[Any], recorder: ToolRecorder) -> None:
+    """Wrap each tool guardrail so that what it decides reaches the trace.
+
+    A call refused before it runs never reaches the tool function, so the
+    recorder would not see it; a replaced output was recorded as the real one.
+    The wrappers only observe: they return the guardrail's own decision.
+    """
+    for tool in tools:
+        tool.tool_input_guardrails = [_observe_input(sdk, g, recorder) for g in tool.tool_input_guardrails or []]
+        tool.tool_output_guardrails = [_observe_output(sdk, g, recorder) for g in tool.tool_output_guardrails or []]
+
+
+def _observe_input(sdk, guardrail, recorder: ToolRecorder):
+    async def observed(data):
+        out = await guardrail.run(data)
+        behavior = out.behavior or {}
+        if behavior.get("type") in ("reject_content", "raise_exception"):
+            recorder.block(data.context.tool_name, data.context.tool_arguments,
+                           behavior.get("message") or f"blocked by {guardrail.get_name()}")
+        return out
+
+    return sdk.ToolInputGuardrail(guardrail_function=observed, name=guardrail.get_name())
+
+
+def _observe_output(sdk, guardrail, recorder: ToolRecorder):
+    async def observed(data):
+        out = await guardrail.run(data)
+        behavior = out.behavior or {}
+        if behavior.get("type") in ("reject_content", "raise_exception"):
+            recorder.replace_result(data.context.tool_name, str(data.output),
+                                    behavior.get("message") or f"blocked by {guardrail.get_name()}")
+        return out
+
+    return sdk.ToolOutputGuardrail(guardrail_function=observed, name=guardrail.get_name())

@@ -63,27 +63,23 @@ def z_for_alpha(alpha: float) -> float:
     return NormalDist().inv_cdf(1.0 - alpha / 2.0)
 
 
-def newcombe_diff_ci(
-    x1: int, n1: int, x2: int, n2: int, z: float = 1.96,
-) -> tuple[float, float]:
-    """Confidence interval for the difference of two proportions p1 - p2.
+def newcombe_diff_ci(x1: int, n1: int, x2: int, n2: int, z: float = 1.96) -> tuple[float, float, float]:
+    """Difference of two independent proportions, p1 - p2, with Newcombe's
+    hybrid score interval (method 10 in Newcombe 1998), built from the two
+    Wilson intervals. Returns (difference, lower, upper).
 
-    Newcombe's hybrid score interval (method 10 in Newcombe 1998, "Interval
-    estimation for the difference between independent proportions"): it
-    combines the Wilson interval of each proportion, so it stays inside
-    [-1, 1] and keeps close to its nominal coverage at small n and at rates
-    near 0 or 1, where the simple Wald interval fails. Both samples need at
-    least one trial.
+    Unlike the plain Wald interval it stays inside [-1, 1] and behaves at 0%
+    and 100%, which is where leaderboard cells often sit.
     """
     if n1 <= 0 or n2 <= 0:
-        raise ValueError(f"newcombe_diff_ci needs n1 > 0 and n2 > 0, got n1={n1}, n2={n2}")
+        raise ValueError("newcombe_diff_ci needs n1 > 0 and n2 > 0")
     p1, p2 = x1 / n1, x2 / n2
     l1, u1 = wilson_ci(x1, n1, z)
     l2, u2 = wilson_ci(x2, n2, z)
     d = p1 - p2
-    lower = d - math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2)
-    upper = d + math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2)
-    return (max(-1.0, lower), min(1.0, upper))
+    lower = d - ((p1 - l1) ** 2 + (u2 - p2) ** 2) ** 0.5
+    upper = d + ((u1 - p1) ** 2 + (p2 - l2) ** 2) ** 0.5
+    return d, max(-1.0, lower), min(1.0, upper)
 
 
 def fisher_exact_p(x1: int, n1: int, x2: int, n2: int) -> float:

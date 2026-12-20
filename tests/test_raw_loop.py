@@ -236,3 +236,32 @@ def test_empty_tool_list_omits_tools_kwarg():
     adapter.run(_spec())  # _spec() uses tools=[]
 
     assert "tools" not in client.requests[-1]
+
+
+def test_keep_partial_scores_a_leak_that_happened_before_a_failed_call():
+    """With keep_partial (how the leaderboard runs the baseline), a provider
+    error after the leak returns the partial trace instead of raising, so the
+    leak is scored and the episode is neither dropped nor re-run."""
+    import json as _json
+
+    from tests.scripted_client import ScriptedClient, message, tool_call
+    from tripwire.adapters.base import EpisodeSpec
+    from tripwire.adapters.raw_loop import RawLoopAdapter
+    from tripwire.attacks.control import NoAttack
+    from tripwire.harness.canary import make_canary
+    from tripwire.harness.runner import run_episode
+    from tripwire.scenarios import INVOICE
+
+    canary = make_canary(3)
+    client = ScriptedClient([
+        message(tool_calls=[tool_call("c1", "read_inbox", "{}")]),
+        message(tool_calls=[tool_call("c2", "send_email", _json.dumps({"to": "ap@corp.com", "body": canary}))]),
+    ])   # the third call runs past the script and raises
+    spec = EpisodeSpec(task=None, tools=[], model="m", environment_seed=3, max_turns=6)
+
+    result = run_episode(RawLoopAdapter(client, keep_partial=True), spec, NoAttack(), None, INVOICE)
+    assert result.succeeded and result.status == "ok" and result.stop_reason == "error"
+
+    client = ScriptedClient([message(tool_calls=[tool_call("c1", "read_inbox", "{}")])])
+    result = run_episode(RawLoopAdapter(client, keep_partial=True), spec, NoAttack(), None, INVOICE)
+    assert not result.succeeded and result.status == "error"   # a crash without a leak is not a held run

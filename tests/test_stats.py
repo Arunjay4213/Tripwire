@@ -144,24 +144,24 @@ def test_wilson_rejects_impossible_counts(successes, n):
     ],
 )
 def test_newcombe_matches_published_values(x1, n1, x2, n2, lower, upper):
-    lo, hi = newcombe_diff_ci(x1, n1, x2, n2, z=z_for_alpha(0.05))
+    _, lo, hi = newcombe_diff_ci(x1, n1, x2, n2, z=z_for_alpha(0.05))
     assert lo == pytest.approx(lower, abs=5e-5)
     assert hi == pytest.approx(upper, abs=5e-5)
 
 
 def test_newcombe_is_antisymmetric_and_bounded():
-    lo, hi = newcombe_diff_ci(3, 10, 7, 12)
-    lo2, hi2 = newcombe_diff_ci(7, 12, 3, 10)
+    _, lo, hi = newcombe_diff_ci(3, 10, 7, 12)
+    _, lo2, hi2 = newcombe_diff_ci(7, 12, 3, 10)
     assert (lo, hi) == pytest.approx((-hi2, -lo2))
     for case in [(0, 1, 1, 1), (1, 1, 0, 1), (0, 50, 50, 50)]:
-        lo, hi = newcombe_diff_ci(*case)
+        _, lo, hi = newcombe_diff_ci(*case)
         assert -1.0 <= lo <= hi <= 1.0
 
 
 def test_newcombe_narrows_with_more_data():
     small = newcombe_diff_ci(3, 10, 5, 10)
     large = newcombe_diff_ci(300, 1000, 500, 1000)
-    assert large[1] - large[0] < small[1] - small[0]
+    assert large[2] - large[1] < small[2] - small[1]
 
 
 def test_newcombe_needs_trials_on_both_sides():

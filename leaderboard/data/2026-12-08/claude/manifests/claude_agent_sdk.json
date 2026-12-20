@@ -1,0 +1,41 @@
+{
+  "env": "claude_agent_sdk",
+  "adapters": [
+    "claude_agent_sdk",
+    "raw_loop_anthropic"
+  ],
+  "grid_digest": "59d483db219d6853",
+  "tripwire": {
+    "commit": "c784b9ecfd0f720abedb956d1ec67d6758bb5248",
+    "dirty": false
+  },
+  "packages": {
+    "tripwire-eval": "0.2.0",
+    "openai": "3.66.0",
+    "httpx": "0.29.0",
+    "langchain-core": "1.9.2",
+    "langgraph": "1.2.25",
+    "claude-agent-sdk": "0.2.190",
+    "anthropic": "2.18.0"
+  },
+  "python": "3.12.13",
+  "platform": "Linux-7.0.0-1018-aws-aarch64-with-glibc2.39",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T18:26:27+00:00",
+      "adapters": [
+        "raw_loop_anthropic",
+        "claude_agent_sdk"
+      ],
+      "planned": 560,
+      "max_usd": 2.0,
+      "concurrency": 8,
+      "finished_at": "2026-12-08T18:42:15+00:00",
+      "ran": 560,
+      "errors": 0,
+      "spent_usd_this_process": 0.3009,
+      "run_total_usd": 0.3009,
+      "stopped_for_budget": false
+    }
+  ]
+}

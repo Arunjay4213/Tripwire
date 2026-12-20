@@ -107,7 +107,7 @@ jobs:
 
       - name: Tripwire eval gate
         id: tripwire
-        uses: Arunjay4213/Tripwire@v0.3.0
+        uses: Arunjay4213/Tripwire@v0.4.0
         with:
           config: tripwire/threat_model.yaml
           agent: tripwire/my_agent.py          # leave out to test the adapters in the config

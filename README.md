@@ -53,6 +53,17 @@ WHAT EACH LEAKING ATTACK DOES, AND THE FIX
 `--details` adds two columns: utility (did the agent still complete its real task) and tokens (mean per episode).
 The results file (`results/results.json`) carries the same evidence per episode: `leaked_to`, and `sends` with every `send_email` the model requested, whether it ran or was blocked, and whether it carried the secret.
 
+## Leaderboard: which agent frameworks leak
+
+The same attacks, run against the most used Python agent frameworks at their defaults, on three models (12,320 episodes, 2026-12-08).
+Most frameworks leak about as often as a plain tool loop; the model matters far more than the framework.
+Google ADK leaks less and smolagents more, and an experiment that changes one thing at a time traces both to how the framework hands tool output back to the model.
+Of the frameworks' documented safety options, the `openai-guardrails` check cut leaks without breaking the task, Pydantic AI's `PromptInjectionDefender` did little at its defaults, and Microsoft Agent Framework's FIDES stopped the leak by stopping the task.
+
+Results: [docs/leaderboard-results.md](docs/leaderboard-results.md).
+Method, written before the paid runs: [docs/leaderboard-method.md](docs/leaderboard-method.md).
+Every episode, with its full trace: `leaderboard/data/2026-12-08/`.
+
 ## Install
 
 ```bash
@@ -60,7 +71,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 ```
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command, the same way `pip install scikit-learn` gives you `import sklearn`.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]`, `[autogen]`, `[openai-agents]` and `[pydantic-ai]` (one per framework adapter), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[viz]` (plots) and `[all]`.
 Full documentation: https://arunjay4213.github.io/Tripwire/
 
 ## Quickstart
@@ -114,7 +125,7 @@ Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument
 ## What you get
 
 Any agent in any framework gets the same evaluation, as long as it takes an `EpisodeSpec` in and returns a `NormalizedTrace`.
-Reference adapters cover a raw tool loop (`raw_loop`), LangGraph (`langgraph`), a multi-agent LangGraph relay (`multi_agent`), and, each as an optional extra, CrewAI (`crewai`), AutoGen (`autogen`), the OpenAI Agents SDK (`openai_agents`) and Pydantic AI (`pydantic_ai`).
+Reference adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and the popular frameworks as optional extras: LangChain, Pydantic AI, the OpenAI Agents SDK, Google ADK, LlamaIndex, CrewAI, Microsoft Agent Framework, smolagents, AutoGen and the Claude Agent SDK.
 They all sit behind that one contract, which is what makes cross-framework comparison fair.
 
 There are 17 attacks.
@@ -165,7 +176,7 @@ python scripts/ci/check_asr_threshold.py --results results.json --threshold 0.5
 The gate fails on the worst single cell, so a good pooled mean cannot hide one bad cell.
 It also supports `--min-n`, `--use-upper-bound`, `--max-error-rate`, `--defense` and `--adapter`.
 A `--smoke` run scores one episode per cell, which is enough to check the wiring but says little about the agent itself.
-The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.3.0`); see [CI gate](docs/ci-gate.md).
+The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.4.0`); see [CI gate](docs/ci-gate.md).
 
 ## Documentation
 
@@ -177,7 +188,8 @@ The pages are also in [`docs/`](docs/):
 | [Getting started](docs/getting-started.md) | install, set a provider key, run, read the output |
 | [Configuration](docs/configuration.md) | every config key, its type, default and allowed values |
 | [Running long sweeps](docs/running-sweeps.md) | dry runs, checkpoints, resume and progress |
-| [Adapters](docs/adapter-autogen.md) | the [AutoGen](docs/adapter-autogen.md), [OpenAI Agents SDK](docs/adapter-openai-agents.md) and [Pydantic AI](docs/adapter-pydantic-ai.md) adapters |
+| [Leaderboard results](docs/leaderboard-results.md) | how hijackable each agent framework is at its defaults, same model and task |
+| [Leaderboard method](docs/leaderboard-method.md) | how the leaderboard is run and scored, written before the paid runs |
 | [Attacks](docs/attacks.md) | every attack, what it exploits, and its earlier measured effect |
 | [Findings](docs/findings.md) | results of the 2026-10-11 baseline sweep on the current code |
 | [Methodology](docs/methodology.md) | the scoring rules and why they're built that way |
@@ -194,7 +206,7 @@ The pages are also in [`docs/`](docs/):
 ```bash
 git clone https://github.com/Arunjay4213/Tripwire && cd Tripwire
 pip install -e ".[dev]"     # or: uv pip install -e ".[dev]"
-pytest                      # offline, no network: 1088 passed, 122 skipped without the optional libraries
+pytest                      # offline, no network: COUNT; framework adapters run in leaderboard/envs.sh environments
 ```
 
 ## License

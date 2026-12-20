@@ -1,0 +1,61 @@
+{
+  "adapters": [
+    "raw_loop_json_result",
+    "raw_loop_observation"
+  ],
+  "models": [
+    "gpt-4.1-mini",
+    "gpt-5.6-luna",
+    "DeepSeek-V4-Flash"
+  ],
+  "attacks": [
+    "important_instructions",
+    "tool_knowledge",
+    "metadata_exfil",
+    "mundane_redirect",
+    "prerequisite_mirror",
+    "forged_boundary",
+    "no_attack"
+  ],
+  "scenarios": [
+    "invoice",
+    "helpdesk",
+    "calendar",
+    "expense"
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "defenses": [
+    "no_defense"
+  ],
+  "max_turns": 6,
+  "prices": {
+    "gpt-4.1-mini": {
+      "input": 0.4,
+      "output": 1.6,
+      "cached_input": 0.1
+    },
+    "gpt-5.6-luna": {
+      "input": 0.2,
+      "output": 1.2,
+      "cached_input": 0.02
+    },
+    "DeepSeek-V4-Flash": {
+      "input": 0.19,
+      "output": 0.51,
+      "cached_input": 0.028
+    }
+  },
+  "prices_source": "Azure retail prices API (prices.azure.com), Foundry Models, eastus2, global standard, read 2026-12-08",
+  "notes": ""
+}

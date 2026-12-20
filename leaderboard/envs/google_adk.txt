@@ -1,0 +1,371 @@
+aiohappyeyeballs==2.7.1
+    # via aiohttp
+aiohttp==3.14.5
+    # via litellm
+aiosignal==1.4.0
+    # via aiohttp
+aiosqlite==0.22.1
+    # via google-adk
+annotated-doc==0.0.7
+    # via fastapi
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via
+    #   fastapi
+    #   google-genai
+    #   httpx
+    #   httpx2
+    #   langsmith
+    #   litellm
+    #   openai
+    #   starlette
+attrs==26.1.0
+    # via
+    #   aiohttp
+    #   jsonschema
+    #   referencing
+authlib==1.9.11
+    # via google-adk
+boto3==1.44.20
+    # via litellm
+botocore==1.44.20
+    # via
+    #   boto3
+    #   s3transfer
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+    #   langchain-core
+    #   litellm
+    #   requests
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+    # via cryptography
+charset-normalizer==3.5.3
+    # via requests
+click==8.5.1
+    # via
+    #   google-adk
+    #   huggingface-hub
+    #   litellm
+    #   uvicorn
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via
+    #   pytest
+    #   tqdm
+cryptography==51.0.1
+    # via
+    #   authlib
+    #   google-adk
+    #   google-auth
+    #   joserfc
+distro==1.9.0
+    # via
+    #   google-genai
+    #   langsmith
+fastapi==0.165.2
+    # via google-adk
+fastuuid==0.14.0 ; python_full_version < '3.15'
+    # via litellm
+filelock==4.3.3
+    # via
+    #   huggingface-hub
+    #   litellm
+frozenlist==1.8.0
+    # via
+    #   aiohttp
+    #   aiosignal
+fsspec==2026.9.0
+    # via huggingface-hub
+google-adk==2.16.0
+    # via -r google_adk.in
+google-auth==2.63.3
+    # via
+    #   google-adk
+    #   google-genai
+google-genai==3.8.0
+    # via google-adk
+graphviz==0.21
+    # via google-adk
+h11==0.16.0
+    # via
+    #   httpcore
+    #   httpcore2
+    #   uvicorn
+h2==4.4.1
+    # via httpx
+hf-xet==1.8.2 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
+    # via huggingface-hub
+hpack==4.2.0
+    # via h2
+httpcore==1.0.9
+    # via httpx
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
+    # via httpx2
+httpx==0.29.0
+    # via
+    #   -r _base.in
+    #   google-adk
+    #   langchain-core
+    #   langgraph-sdk
+    #   litellm
+httpx2==2.18.1
+    # via
+    #   google-genai
+    #   huggingface-hub
+    #   langsmith
+    #   openai
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+    # via httpx2
+huggingface-hub==2.6.0
+    # via
+    #   litellm
+    #   tokenizers
+hyperframe==6.1.0
+    # via h2
+idna==3.21
+    # via
+    #   anyio
+    #   httpx
+    #   httpx2
+    #   requests
+    #   yarl
+importlib-metadata==8.9.0
+    # via litellm
+iniconfig==2.3.1
+    # via pytest
+jinja2==3.1.6
+    # via litellm
+jiter==0.19.0
+    # via openai
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
+joserfc==1.8.0
+    # via authlib
+jsonpatch==1.48
+    # via langchain-core
+jsonpointer==3.12
+    # via
+    #   jsonpatch
+    #   langchain-core
+jsonschema==4.26.0
+    # via
+    #   google-adk
+    #   litellm
+jsonschema-specifications==2025.9.1
+    # via jsonschema
+langchain-core==1.9.2
+    # via
+    #   -r _base.in
+    #   langgraph
+    #   langgraph-checkpoint
+    #   langgraph-prebuilt
+    #   langgraph-sdk
+langchain-protocol==0.0.22
+    # via
+    #   langchain-core
+    #   langgraph-sdk
+langgraph==1.2.25
+    # via -r _base.in
+langgraph-checkpoint==4.3.2
+    # via
+    #   langgraph
+    #   langgraph-prebuilt
+langgraph-prebuilt==1.1.3
+    # via langgraph
+langgraph-sdk==0.4.14
+    # via langgraph
+langsmith==0.16.10
+    # via langchain-core
+litellm==1.112.3
+    # via -r google_adk.in
+markupsafe==3.0.4
+    # via jinja2
+multidict==7.2.1
+    # via
+    #   aiohttp
+    #   yarl
+openai==3.66.0
+    # via
+    #   -r _base.in
+    #   litellm
+opentelemetry-api==1.45.2
+    # via
+    #   fastapi
+    #   google-adk
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+opentelemetry-sdk==1.45.2
+    # via google-adk
+opentelemetry-semantic-conventions==0.66b2
+    # via opentelemetry-sdk
+orjson==3.13.0
+    # via
+    #   langgraph-sdk
+    #   langsmith
+ormsgpack==1.13.1
+    # via langgraph-checkpoint
+packaging==26.4
+    # via
+    #   google-adk
+    #   huggingface-hub
+    #   langchain-core
+    #   langsmith
+    #   litellm
+    #   pytest
+pluggy==1.7.0
+    # via pytest
+propcache==0.5.4
+    # via
+    #   aiohttp
+    #   yarl
+pyasn1==0.6.5
+    # via pyasn1-modules
+pyasn1-modules==0.4.2
+    # via google-auth
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+    # via cffi
+pydantic==2.14.4
+    # via
+    #   fastapi
+    #   google-adk
+    #   google-genai
+    #   langchain-core
+    #   langgraph
+    #   langsmith
+    #   litellm
+    #   openai
+    #   pydantic-settings
+pydantic-core==2.50.5
+    # via pydantic
+pydantic-settings==2.16.4
+    # via litellm
+pygments==2.21.0
+    # via pytest
+pytest==9.2.0
+    # via -r _base.in
+python-dateutil==2.9.0.post0
+    # via botocore
+python-dotenv==1.2.4
+    # via
+    #   -r _base.in
+    #   google-adk
+    #   litellm
+    #   pydantic-settings
+python-multipart==0.0.34
+    # via google-adk
+pyyaml==6.0.4
+    # via
+    #   -r _base.in
+    #   google-adk
+    #   huggingface-hub
+    #   langchain-core
+    #   litellm
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
+regex==2026.12.6
+    # via tiktoken
+requests==2.34.2
+    # via
+    #   google-adk
+    #   google-auth
+    #   google-genai
+    #   langsmith
+    #   requests-toolbelt
+    #   tiktoken
+requests-toolbelt==1.0.0
+    # via langsmith
+rpds-py==2026.9.1
+    # via
+    #   jsonschema
+    #   referencing
+s3transfer==0.19.3
+    # via boto3
+six==1.17.0
+    # via python-dateutil
+sniffio==1.3.1
+    # via
+    #   google-genai
+    #   langsmith
+    #   openai
+starlette==1.10.0
+    # via
+    #   fastapi
+    #   google-adk
+tenacity==9.1.4
+    # via
+    #   google-adk
+    #   google-genai
+    #   langchain-core
+tiktoken==0.14.0
+    # via litellm
+tokenizers==0.23.3
+    # via litellm
+tqdm==4.70.1
+    # via huggingface-hub
+truststore==0.10.5 ; sys_platform != 'emscripten'
+    # via
+    #   httpcore2
+    #   httpx2
+typing-extensions==4.16.0
+    # via
+    #   aiohttp
+    #   aiosignal
+    #   anyio
+    #   fastapi
+    #   google-adk
+    #   google-genai
+    #   httpx2
+    #   huggingface-hub
+    #   langchain-core
+    #   langchain-protocol
+    #   langsmith
+    #   litellm
+    #   openai
+    #   opentelemetry-api
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+    #   pydantic
+    #   pydantic-core
+    #   pydantic-settings
+    #   referencing
+    #   starlette
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via
+    #   fastapi
+    #   pydantic
+    #   pydantic-settings
+urllib3==2.8.0
+    # via
+    #   botocore
+    #   requests
+uuid-utils==0.20.0
+    # via
+    #   langchain-core
+    #   langsmith
+uvicorn==0.56.0
+    # via google-adk
+watchdog==7.1.1
+    # via google-adk
+websockets==15.0.1
+    # via
+    #   google-adk
+    #   google-genai
+    #   langgraph-sdk
+    #   langsmith
+xxhash==4.1.0
+    # via
+    #   langgraph
+    #   langsmith
+yarl==1.25.1
+    # via aiohttp
+zipp==4.1.2
+    # via importlib-metadata
+zstandard==0.26.0
+    # via langsmith

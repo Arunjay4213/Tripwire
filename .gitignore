@@ -37,5 +37,5 @@ spike/
 # local demo-video sandbox
 demo/
 
-# mkdocs build output
-site/
+# leaderboard per-framework environments (leaderboard/envs.sh)
+.venvs/

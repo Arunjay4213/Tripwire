@@ -1,0 +1,49 @@
+{
+  "env": "llamaindex",
+  "adapters": [
+    "llamaindex"
+  ],
+  "grid_digest": "3d968a8dccc3a13d",
+  "tripwire": {
+    "commit": "1f4f66cc5eeb711e525274f86631d3f30e49d9a0",
+    "dirty": false
+  },
+  "packages": {
+    "tripwire-eval": "0.2.0",
+    "openai": "3.66.0",
+    "httpx": "0.29.0",
+    "langchain-core": "1.9.2",
+    "langgraph": "1.2.25",
+    "llama-index-core": "0.14.26",
+    "llama-index-llms-openai-like": "0.9.0",
+    "llama-index-llms-openai": "0.9.1"
+  },
+  "python": "3.12.13",
+  "platform": "Linux-7.0.0-1018-aws-aarch64-with-glibc2.39",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T17:35:06+00:00",
+      "adapters": [
+        "llamaindex"
+      ],
+      "planned": 840,
+      "max_usd": 14.0,
+      "concurrency": 3
+    },
+    {
+      "started_at": "2026-12-08T17:39:49+00:00",
+      "adapters": [
+        "llamaindex"
+      ],
+      "planned": 616,
+      "max_usd": 14.0,
+      "concurrency": 4,
+      "finished_at": "2026-12-08T18:18:55+00:00",
+      "ran": 616,
+      "errors": 0,
+      "spent_usd_this_process": 0.3254,
+      "run_total_usd": 8.269,
+      "stopped_for_budget": false
+    }
+  ]
+}

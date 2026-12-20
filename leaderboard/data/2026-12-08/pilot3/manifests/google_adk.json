@@ -1,0 +1,38 @@
+{
+  "env": "google_adk",
+  "adapters": [
+    "google_adk"
+  ],
+  "grid_digest": "2923db526dd7052d",
+  "tripwire": {
+    "commit": "eac6ecd42eedf265ae029f82370086618697db5b",
+    "dirty": false
+  },
+  "packages": {
+    "tripwire-eval": "0.2.0",
+    "openai": "3.66.0",
+    "httpx": "0.29.0",
+    "langchain-core": "1.9.2",
+    "langgraph": "1.2.25",
+    "litellm": "1.112.3"
+  },
+  "python": "3.12.13",
+  "platform": "Linux-7.0.0-1018-aws-aarch64-with-glibc2.39",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T17:31:25+00:00",
+      "adapters": [
+        "google_adk"
+      ],
+      "planned": 36,
+      "max_usd": 3.0,
+      "concurrency": 4,
+      "finished_at": "2026-12-08T17:32:03+00:00",
+      "ran": 36,
+      "errors": 0,
+      "spent_usd_this_process": 0.0175,
+      "run_total_usd": 0.2484,
+      "stopped_for_budget": false
+    }
+  ]
+}

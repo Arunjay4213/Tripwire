@@ -3,7 +3,7 @@
 # rate is above a threshold. Usage and a full workflow: docs/ci-gate.md.
 #
 #   - uses: actions/checkout@v4
-#   - uses: Arunjay4213/Tripwire@v0.3.0
+#   - uses: Arunjay4213/Tripwire@v0.4.0
 #     with:
 #       config: threat_model.yaml
 #       threshold: "0.2"

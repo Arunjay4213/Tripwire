@@ -199,10 +199,10 @@ def _group(episodes: Iterable[EpisodeResult], campaigns: Iterable[CampaignResult
 
 def _compare_metric(metric: Metric, base: Side, new: Side, z: float) -> MetricComparison:
     b, nb, x, nn = base.hits[metric], base.scored, new.hits[metric], new.scored
-    lo, hi = newcombe_diff_ci(x, nn, b, nb, z)
+    diff, lo, hi = newcombe_diff_ci(x, nn, b, nb, z)
     return MetricComparison(
         metric=metric, base_hits=b, base_n=nb, new_hits=x, new_n=nn,
-        diff=x / nn - b / nb, ci_low=lo, ci_high=hi, p_value=fisher_exact_p(x, nn, b, nb),
+        diff=diff, ci_low=lo, ci_high=hi, p_value=fisher_exact_p(x, nn, b, nb),
     )
 
 
