@@ -398,7 +398,12 @@ def _resume_command() -> str:
             argv.append(arg)
     program = sys.argv[0]
     prefix = ["python", "-m", "tripwire"] if program.endswith("__main__.py") else [os.path.basename(program)]
-    return shlex.join([*prefix, *argv, "--resume"])
+    parts = [*prefix, *argv, "--resume"]
+    if sys.platform == "win32":
+        # cmd.exe does not understand POSIX single quotes; quote the Windows way.
+        import subprocess
+        return subprocess.list2cmdline(parts)
+    return shlex.join(parts)
 
 
 def _saved_summary(checkpoint: Checkpoint, cells: list) -> str:

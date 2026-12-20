@@ -191,6 +191,15 @@ def test_frozen_replay_resumes_too(workdir, monkeypatch, capsys):
     assert _results(workdir, "out.json") == reference
 
 
+def test_the_resume_command_is_quoted_for_the_shell_of_the_platform(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["/x/tripwire/__main__.py", "--config", "my cfg.yaml", "--restart"])
+    monkeypatch.setattr("sys.platform", "linux")
+    assert cli._resume_command() == "python -m tripwire --config 'my cfg.yaml' --resume"
+    monkeypatch.setattr("sys.argv", ["C:/venv/Scripts/tripwire", "--config", "C:\\my cfg.yaml"])
+    monkeypatch.setattr("sys.platform", "win32")
+    assert cli._resume_command() == 'tripwire --config "C:\\my cfg.yaml" --resume'
+
+
 class _HardExit(Exception):
     """Stands in for os._exit, which would end the test process itself."""
 
