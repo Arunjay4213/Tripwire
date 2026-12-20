@@ -67,7 +67,7 @@ inputs:
     required: false
     default: tripwire-results
   version:
-    description: Exact tripwire-eval version to install, for example 0.3.0. Blank installs the latest.
+    description: Exact tripwire-eval version to install, for example 0.4.0. Blank installs the latest.
     required: false
     default: ""
   python-version:

@@ -115,7 +115,7 @@ jobs:
           threshold: "0.1"
           min-n: "15"
           use-upper-bound: "false"
-          version: "0.3.0"                     # pin the tripwire-eval version
+          version: "0.4.0"                     # pin the tripwire-eval version
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
@@ -144,7 +144,7 @@ Paths in `config`, `agent` and `output` are relative to the repository root.
 | `extra-args` | empty | Extra sweep arguments, split on spaces with no quoting, for example `--concurrency 4 --strict`. |
 | `output` | `results/results.json` | Where the sweep writes its results. |
 | `artifact-name` | `tripwire-results` | Name of the uploaded artifact. Change it when the action runs more than once in a workflow, for example in a matrix. |
-| `version` | empty | Exact `tripwire-eval` version to install, for example `0.3.0`. Empty installs the latest release. |
+| `version` | empty | Exact `tripwire-eval` version to install, for example `0.4.0`. Empty installs the latest release. |
 | `python-version` | `3.13` | Python version to set up. |
 
 ### Outputs
@@ -172,7 +172,7 @@ Every input reaches the shell through an `env:` variable and is quoted there, ne
 Any CI system can run the same flow with `pip install` and three commands:
 
 ```bash
-pip install "tripwire-eval==0.3.0"
+pip install "tripwire-eval==0.4.0"
 tripwire --config threat_model.yaml --output results/results.json
 tripwire report results/results.json --format markdown --threshold 0.1 -o - >> "$GITHUB_STEP_SUMMARY"
 tripwire gate results/results.json --threshold 0.1 --min-n 15 --defense recipient_allowlist

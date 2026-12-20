@@ -80,10 +80,24 @@ The built-in agents to test.
 | `raw_loop` | a minimal tool-calling loop, no framework |
 | `langgraph` | a single-agent LangGraph tool loop |
 | `multi_agent` | a LangGraph relay: agent A reads and summarizes for agent B, which sends |
-| `crewai` | a CrewAI crew; needs `pip install 'tripwire-eval[crewai]'` at run time |
-| `autogen` | an AutoGen AgentChat `AssistantAgent`; needs `pip install 'tripwire-eval[autogen]'` ([guide](adapter-autogen.md)) |
-| `openai_agents` | an OpenAI Agents SDK agent; needs `pip install 'tripwire-eval[openai-agents]'` ([guide](adapter-openai-agents.md)) |
-| `pydantic_ai` | a Pydantic AI agent; needs `pip install 'tripwire-eval[pydantic-ai]'` ([guide](adapter-pydantic-ai.md)) |
+| `raw_loop_json_result`, `raw_loop_observation` | the raw loop with one framework behavior added (ablations) |
+| `langchain` | LangChain `create_agent`; extra `langchain` |
+| `pydantic_ai` | a Pydantic AI `Agent`; extra `pydantic-ai` |
+| `pydantic_ai_defender`, `pydantic_ai_defender_ml` | `pydantic_ai` with Pydantic AI's `PromptInjectionDefender`; extra `pydantic-ai` |
+| `openai_agents` | an OpenAI Agents SDK `Agent` run by `Runner`; extra `openai-agents` |
+| `openai_agents_guardrails` | `openai_agents` with the `openai-guardrails` prompt injection check; extra `openai-guardrails` |
+| `google_adk` | a Google ADK `LlmAgent`; extra `google-adk` |
+| `llamaindex` | a LlamaIndex `FunctionAgent`; extra `llamaindex` |
+| `crewai` | a CrewAI `Agent`, `Task` and `Crew`; extra `crewai` |
+| `agent_framework`, `agent_framework_fides` | a Microsoft Agent Framework `Agent`, without and with FIDES; extra `agent-framework` |
+| `smolagents`, `smolagents_code` | a smolagents `ToolCallingAgent` and `CodeAgent`; extra `smolagents` |
+| `autogen` | an AutoGen AgentChat `AssistantAgent`; extra `autogen` |
+| `claude_agent_sdk` | the Claude Agent SDK, for Claude models on the Anthropic Messages API; extra `claude-agent-sdk` |
+| `raw_loop_anthropic` | the raw loop on the Anthropic Messages API, the baseline for `claude_agent_sdk`; extra `claude-agent-sdk` |
+
+Each framework adapter runs the framework's own quickstart agent at its defaults and needs its optional extra at run time: `pip install 'tripwire-eval[EXTRA]'`.
+The config loader warns when an adapter's extra is not installed, and `tripwire doctor` names the install command.
+[Leaderboard method](leaderboard-method.md) says what each one changes from the framework's defaults and why.
 
 `tripwire --agent PATH` replaces this list with your own agent, but the key is still required.
 

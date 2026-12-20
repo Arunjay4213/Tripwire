@@ -206,7 +206,7 @@ The pages are also in [`docs/`](docs/):
 ```bash
 git clone https://github.com/Arunjay4213/Tripwire && cd Tripwire
 pip install -e ".[dev]"     # or: uv pip install -e ".[dev]"
-pytest                      # offline, no network: COUNT; framework adapters run in leaderboard/envs.sh environments
+pytest                      # ~1100 offline tests, no network (~60 s); framework adapters run in leaderboard/envs.sh environments
 ```
 
 ## License

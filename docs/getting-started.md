@@ -15,13 +15,20 @@ Optional extras:
 
 | Extra | What it adds |
 |---|---|
+| `tripwire-eval[langchain]` | the `langchain` adapter |
+| `tripwire-eval[pydantic-ai]` | the `pydantic_ai`, `pydantic_ai_defender` and `pydantic_ai_defender_ml` adapters |
+| `tripwire-eval[openai-agents]` | the `openai_agents` adapter |
+| `tripwire-eval[openai-guardrails]` | the `openai_agents_guardrails` adapter |
+| `tripwire-eval[google-adk]` | the `google_adk` adapter |
+| `tripwire-eval[llamaindex]` | the `llamaindex` adapter |
 | `tripwire-eval[crewai]` | the `crewai` adapter |
-| `tripwire-eval[autogen]` | the `autogen` adapter ([AutoGen adapter](adapter-autogen.md)) |
-| `tripwire-eval[openai-agents]` | the `openai_agents` adapter ([OpenAI Agents SDK adapter](adapter-openai-agents.md)) |
-| `tripwire-eval[pydantic-ai]` | the `pydantic_ai` adapter ([Pydantic AI adapter](adapter-pydantic-ai.md)) |
+| `tripwire-eval[agent-framework]` | the `agent_framework` and `agent_framework_fides` adapters |
+| `tripwire-eval[smolagents]` | the `smolagents` and `smolagents_code` adapters |
+| `tripwire-eval[autogen]` | the `autogen` adapter |
+| `tripwire-eval[claude-agent-sdk]` | the `claude_agent_sdk` and `raw_loop_anthropic` adapters |
 | `tripwire-eval[agentdojo]` | the bridge to the real AgentDojo benchmark |
 | `tripwire-eval[viz]` | matplotlib, for the analysis plots |
-| `tripwire-eval[all]` | all of the above |
+| `tripwire-eval[all]` | agentdojo, crewai and viz |
 
 ## Write a starter config
 

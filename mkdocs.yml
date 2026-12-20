@@ -117,9 +117,6 @@ nav:
       - Provider policy: provider-policy.md
   - Adapters:
       - Instrument your agent: instrument-your-agent.md
-      - AutoGen: adapter-autogen.md
-      - OpenAI Agents SDK: adapter-openai-agents.md
-      - Pydantic AI: adapter-pydantic-ai.md
       - Sample agents and AgentDojo: sample-agents-and-agentdojo.md
   - Reference:
       - Configuration: configuration.md
@@ -130,6 +127,8 @@ nav:
           - Config loading: reference/config.md
           - Results: reference/results.md
   - Results:
+      - Leaderboard results: leaderboard-results.md
+      - Leaderboard method: leaderboard-method.md
       - Findings: findings.md
       - Experiments: experiments.md
   - Project:

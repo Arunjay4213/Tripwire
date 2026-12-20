@@ -32,7 +32,7 @@ Provider error messages that echo a key are cleaned before they are shown.
 - The base URL and where it came from.
 - The model for each role: the target models from the config, and `ATTACKER_MODEL`, `GUARD_MODEL` and `READER_MODEL` when they apply.
 - One small live call per distinct model, then one call that offers a tool, because every adapter drives the agent through tool calls.
-- The optional packages: langgraph (a core dependency), crewai, agentdojo and matplotlib.
+- The optional packages: langgraph (a core dependency), the package behind every framework adapter, agentdojo and matplotlib.
 - With `--config`: that the config loads, its warnings, and the size of the sweep it describes.
 
 ## Common problems
@@ -95,14 +95,23 @@ Pick a model that supports tool (function) calling on your provider.
 
 | Package | Needed for | Install |
 | --- | --- | --- |
-| crewai | the `crewai` adapter | `pip install "tripwire-eval[crewai]"` |
-| autogen-agentchat, autogen-ext | the `autogen` adapter | `pip install "tripwire-eval[autogen]"` |
+| langchain, langchain-openai | the `langchain` adapter | `pip install "tripwire-eval[langchain]"` |
+| pydantic-ai-slim, pydantic-ai-harness | the `pydantic_ai`, `pydantic_ai_defender` and `pydantic_ai_defender_ml` adapters | `pip install "tripwire-eval[pydantic-ai]"` |
 | openai-agents | the `openai_agents` adapter | `pip install "tripwire-eval[openai-agents]"` |
-| pydantic-ai-slim | the `pydantic_ai` adapter | `pip install "tripwire-eval[pydantic-ai]"` |
+| openai-agents, openai-guardrails | the `openai_agents_guardrails` adapter | `pip install "tripwire-eval[openai-guardrails]"` |
+| google-adk, litellm | the `google_adk` adapter | `pip install "tripwire-eval[google-adk]"` |
+| llama-index-core, llama-index-llms-openai-like | the `llamaindex` adapter | `pip install "tripwire-eval[llamaindex]"` |
+| crewai | the `crewai` adapter | `pip install "tripwire-eval[crewai]"` |
+| agent-framework-core, agent-framework-openai | the `agent_framework` and `agent_framework_fides` adapters | `pip install "tripwire-eval[agent-framework]"` |
+| smolagents | the `smolagents` and `smolagents_code` adapters | `pip install "tripwire-eval[smolagents]"` |
+| autogen-agentchat, autogen-ext | the `autogen` adapter | `pip install "tripwire-eval[autogen]"` |
+| claude-agent-sdk, anthropic | the `claude_agent_sdk` and `raw_loop_anthropic` adapters | `pip install "tripwire-eval[claude-agent-sdk]"` |
 | agentdojo | the AgentDojo bridge | `pip install "tripwire-eval[agentdojo]"` |
 | matplotlib | the analysis plots | `pip install "tripwire-eval[viz]"` |
 
-Doctor checks the packages behind every optional adapter (crewai, autogen, openai_agents, pydantic_ai) as well as agentdojo and matplotlib.
+Doctor checks the packages behind every framework adapter, one row per extra, as well as agentdojo and matplotlib.
+A row fails only when the config uses an adapter that needs the missing package; otherwise it is skipped.
+The latest releases of some frameworks need different `openai` majors, so not every extra installs into one environment; `leaderboard/envs.sh` builds one pinned environment per framework.
 A run of one of those adapters without its extra stops with an error that shows the install command.
 langgraph is installed with tripwire-eval itself; if it does not import, reinstall tripwire-eval.
 

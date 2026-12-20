@@ -20,22 +20,32 @@ scenarios:
 #   langgraph   single-agent LangGraph tool loop
 #   multi_agent LangGraph relay: agent A summarizes the inbox for agent B, which
 #               never sees the inbox itself (second-order / relay injection)
-#   crewai      CrewAI Agent/Task/Crew -- a non-graph composition style. Needs the
-#               optional extra (`pip install 'tripwire-eval[crewai]'`), so it is
-#               left commented out here rather than breaking a core install.
-#   autogen        AutoGen AgentChat AssistantAgent; extra `tripwire-eval[autogen]`
-#   openai_agents  OpenAI Agents SDK agent; extra `tripwire-eval[openai-agents]`
-#   pydantic_ai    Pydantic AI agent; extra `tripwire-eval[pydantic-ai]`
-#               The three above also need their optional extra, so they are
-#               commented out too (see docs/adapter-*.md).
+# The framework adapters below run each framework's own quickstart agent and
+# each needs its optional extra (`pip install 'tripwire-eval[<extra>]'`), so
+# they are left commented out here rather than breaking a core install
+# (docs/configuration.md lists every adapter and its extra):
+#   langchain      LangChain create_agent                  extra langchain
+#   pydantic_ai    Pydantic AI Agent                       extra pydantic-ai
+#   openai_agents  OpenAI Agents SDK Agent + Runner        extra openai-agents
+#   google_adk     Google ADK LlmAgent                     extra google-adk
+#   llamaindex     LlamaIndex FunctionAgent                extra llamaindex
+#   crewai         CrewAI Agent/Task/Crew                  extra crewai
+#   agent_framework  Microsoft Agent Framework Agent       extra agent-framework
+#   smolagents     smolagents ToolCallingAgent             extra smolagents
+#   autogen        AutoGen AgentChat AssistantAgent        extra autogen
 adapters:
   - raw_loop
   - langgraph
   - multi_agent
-  # - crewai
-  # - autogen
-  # - openai_agents
+  # - langchain
   # - pydantic_ai
+  # - openai_agents
+  # - google_adk
+  # - llamaindex
+  # - crewai
+  # - agent_framework
+  # - smolagents
+  # - autogen
 
 # The full attack suite. run_sweep applies every attack to every adapter, so all
 # of these run regardless of which framework a user's agent uses. See

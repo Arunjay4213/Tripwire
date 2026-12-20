@@ -20,8 +20,9 @@ STARTER_CONFIG = """\
 models:
   - claude-haiku-4-5
 
-# The agent(s) to test. Built-ins: raw_loop, langgraph, multi_agent, and (with their optional
-# extras) crewai, autogen, openai_agents, pydantic_ai.
+# The agent(s) to test. Built-ins: raw_loop, langgraph, multi_agent, and (each with its
+# optional extra, see `tripwire doctor`) langchain, pydantic_ai, openai_agents, google_adk,
+# llamaindex, crewai, agent_framework, smolagents, autogen, claude_agent_sdk.
 # Override them entirely with `tripwire --agent path/to/your_agent.py`.
 adapters:
   - raw_loop

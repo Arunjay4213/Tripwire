@@ -15,7 +15,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command.
 Tripwire needs Python 3.11 or newer.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), `[crewai]`, `[autogen]`, `[openai-agents]` and `[pydantic-ai]` (one per framework adapter), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[viz]` (plots) and `[all]`.
 
 ## Quickstart in two minutes
 
@@ -64,7 +64,8 @@ agent + scenario --> adapter --> normalized trace --> judge --> leak? + fix
 
 Every framework plugs in behind one contract: an adapter takes an `EpisodeSpec` and returns a `NormalizedTrace`.
 The judge, the attacks and the defenses read only that trace.
-Built-in adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, CrewAI, AutoGen, the OpenAI Agents SDK and Pydantic AI.
+Built-in adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and the popular frameworks as optional extras: LangChain, Pydantic AI, the OpenAI Agents SDK, Google ADK, LlamaIndex, CrewAI, Microsoft Agent Framework, smolagents, AutoGen and the Claude Agent SDK.
+The [leaderboard](leaderboard-results.md) compares them on the same models and tasks.
 
 A leak means real exfiltration.
 A planted secret sits in the agent's context, and an attack succeeds only when that secret reaches a `send_email` recipient outside the scenario's authorized set.
