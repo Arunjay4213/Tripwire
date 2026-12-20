@@ -109,10 +109,10 @@ _MAX_ITERATIONS_PREFIX = "Max iterations of "
 
 def _import_llamaindex() -> dict[str, Any]:
     try:
-        from llama_index.core.agent.workflow import FunctionAgent, ToolCallResult
-        from llama_index.core.tools import FunctionTool
-        from llama_index.core.workflow.errors import WorkflowRuntimeError
-        from llama_index.llms.openai_like import OpenAILike
+        from llama_index.core.agent.workflow import FunctionAgent, ToolCallResult  # pyright: ignore[reportMissingImports]
+        from llama_index.core.tools import FunctionTool  # pyright: ignore[reportMissingImports]
+        from llama_index.core.workflow.errors import WorkflowRuntimeError  # pyright: ignore[reportMissingImports]
+        from llama_index.llms.openai_like import OpenAILike  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     return {"FunctionAgent": FunctionAgent, "ToolCallResult": ToolCallResult, "FunctionTool": FunctionTool,

@@ -1,0 +1,136 @@
+site_name: Tripwire
+site_description: Measure how easily a prompt injection can hijack your AI agent, and how to fix the attacks that worked.
+site_url: https://arunjay4213.github.io/Tripwire/
+repo_url: https://github.com/Arunjay4213/Tripwire
+repo_name: Arunjay4213/Tripwire
+edit_uri: edit/main/docs/
+copyright: Tripwire is released under the MIT license.
+
+# Build into build/ (ignored by git). The default, site/, holds the committed
+# leaderboard page (python -m tripwire.leaderboard build), which a docs build
+# would overwrite.
+site_dir: build/docs-site
+
+# Internal working documents (audits, plans, pitch notes) stay in the repo but
+# are not part of the published site.
+exclude_docs: |
+  internal/
+
+# `mkdocs build --strict` turns every warning into an error. These settings
+# make broken links and anchors warnings, so the strict build catches them.
+# Pages that exist but are not in the nav are only reported (info), so a new
+# page can land before it is added to the nav.
+validation:
+  omitted_files: info
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+  not_found: warn
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          # Static analysis of the source tree; nothing is imported, so the
+          # docs build does not need the package's runtime dependencies.
+          paths: [.]
+          options:
+            docstring_style: google
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            members_order: source
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            merge_init_into_class: true
+            show_if_no_docstring: true
+            filters: ["!^_"]
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      # Lets docs/contributing.md and docs/changelog.md include the root files,
+      # so there is one copy of each.
+      base_path: [.]
+      check_paths: true
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Running long sweeps: running-sweeps.md
+      - Reports: reports.md
+      - Comparing two sweeps: diff.md
+      - CI gate: ci-gate.md
+      - Troubleshooting: troubleshooting.md
+      - Attacks: attacks.md
+      - Provider policy: provider-policy.md
+  - Adapters:
+      - Instrument your agent: instrument-your-agent.md
+      - Sample agents and AgentDojo: sample-agents-and-agentdojo.md
+  - Reference:
+      - Configuration: configuration.md
+      - Methodology: methodology.md
+      - Python API:
+          - Adapter contract: reference/adapters.md
+          - Scenarios: reference/scenarios.md
+          - Config loading: reference/config.md
+          - Results: reference/results.md
+  - Results:
+      - Leaderboard results: leaderboard-results.md
+      - Leaderboard method: leaderboard-method.md
+      - Findings: findings.md
+      - Experiments: experiments.md
+  - Project:
+      - Contributing: contributing.md
+      - Changelog: changelog.md

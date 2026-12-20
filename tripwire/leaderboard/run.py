@@ -24,12 +24,13 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from openai import OpenAI
 
@@ -43,6 +44,7 @@ from tripwire.scenarios import SCENARIOS
 
 from .aggregate import episode_paths, read_lines
 from .grid import EpisodeKey, Grid
+
 
 class MeteredRawLoop:
     """The raw_loop baseline (or one of its ablations) behind the same
@@ -169,7 +171,7 @@ def run_one(grid: Grid, key: EpisodeKey) -> tuple[dict, dict | None]:
     harness_defense = max(0, result.defense_tokens - d_prompt - d_completion)
     row["cost_usd"] = round(grid.cost_usd(key.model, result.prompt_tokens + d_prompt,
                                           result.completion_tokens + d_completion + harness_defense), 6)
-    row["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    row["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     trace_row = None
     if adapter.trace is not None:
         trace_row = {**{k: row[k] for k in ("adapter", "model", "defense", "scenario", "attack", "seed")},
@@ -221,7 +223,7 @@ def run_grid(grid: Grid, out: Path, *, adapters: list[str], max_usd: float, conc
         "platform": platform.platform(),
     })
     sessions = manifest.setdefault("sessions", [])
-    sessions.append({"started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    sessions.append({"started_at": datetime.now(UTC).isoformat(timespec="seconds"),
                      "adapters": adapters, "planned": len(todo), "max_usd": max_usd,
                      "concurrency": concurrency})
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -284,7 +286,7 @@ def run_grid(grid: Grid, out: Path, *, adapters: list[str], max_usd: float, conc
     totals = {"ran": state["ran"], "errors": state["errors"], "spent_usd_this_process": round(state["mine"], 4),
               "run_total_usd": round(spent_total(), 4), "stopped_for_budget": state["stopped_for_budget"]}
     manifest = json.loads(manifest_path.read_text())
-    manifest["sessions"][-1].update({"finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    manifest["sessions"][-1].update({"finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
                                      **totals})
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     if state["stopped_for_budget"]:

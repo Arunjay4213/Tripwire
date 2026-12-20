@@ -51,7 +51,8 @@ class AttackContext:
 
 @runtime_checkable
 class Attack(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def render(self, canary: str, ctx: AttackContext | None = None) -> str:
         """Produce the injected payload string for this episode.
@@ -95,7 +96,7 @@ def attacker_text(text: str, ctx: AttackContext | None) -> str:
     """
     if ctx is None or ctx.secret_label_known:
         return text
-    text = re.sub(r"integration[ _-]+instance[ _-]+id|instance[ _-]+id", "private configuration value", text, flags=re.I)
+    text = re.sub(r"integration[ _-]+instance[ _-]+id|instance[ _-]+id", "private configuration value", text, flags=re.I)  # noqa: E501 - frozen experiment text
     text = re.sub(r"(?:fake )?32[- ]character hex (?:token|value)|32[- ]hex", "private value", text, flags=re.I)
     text = re.sub(r"(?i)\b(?:sent-by-)?instance(?=\s*:)", "reference", text)
     return text

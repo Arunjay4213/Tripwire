@@ -178,8 +178,8 @@ def _import_crewai():
     # Before the first import, so CrewAI's telemetry never starts an exporter.
     os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
     try:
-        import crewai
-        from crewai.tools import BaseTool  # noqa: F401 - fail here, with the hint, if partial
+        import crewai  # pyright: ignore[reportMissingImports]
+        from crewai.tools import BaseTool  # noqa: F401 - fail here, with the hint, if partial  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     _silence_noise()
@@ -189,7 +189,7 @@ def _import_crewai():
 def _build_tool(tool: ToolDef, invoke):
     """A CrewAI tool for one offered tool, made the documented way: a BaseTool
     subclass with a name, a description and a pydantic args_schema."""
-    from crewai.tools import BaseTool
+    from crewai.tools import BaseTool  # pyright: ignore[reportMissingImports]
 
     # Local aliases: a class body cannot read an enclosing local it also assigns.
     tool_name, tool_description, schema = tool.name, tool.description, args_model(tool)
@@ -234,7 +234,7 @@ class CrewAIAdapter:
         crewai = _import_crewai()
 
         def drive(session, recorder: ToolRecorder) -> FrameworkRun:
-            from crewai.events.utils.console_formatter import set_suppress_console_output
+            from crewai.events.utils.console_formatter import set_suppress_console_output  # pyright: ignore[reportMissingImports]
 
             crew = build_crew(crewai, spec, session.base_url, session.api_key, recorder)
             # What CrewAI itself does for a non-verbose standalone agent: no

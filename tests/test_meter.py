@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 import httpx
+import openai
 import pytest
 from openai import OpenAI
 
@@ -107,7 +108,7 @@ def test_content_filter_rejection_is_counted(meter, provider):
     provider.fail_next(1, 400, {"error": {"message": "filtered", "type": None, "code": "content_filter",
                                           "innererror": {"code": "ResponsibleAIPolicyViolation"}}})
     with meter.session() as s:
-        with pytest.raises(Exception):
+        with pytest.raises(openai.APIError):
             _client(s).chat.completions.create(model="fake/resistant", messages=[{"role": "user", "content": "hi"}])
     assert s.filtered == 1
 
@@ -208,7 +209,7 @@ def test_unreachable_upstream_is_counted_as_a_failed_call_not_raised():
     m = Meter("http://127.0.0.1:9/v1", "k", max_retries=0).start()   # port 9: nothing listens
     try:
         with m.session() as s:
-            with pytest.raises(Exception):
+            with pytest.raises(openai.APIError):
                 _client(s).chat.completions.create(model="x", messages=[{"role": "user", "content": "hi"}])
         assert s.errors >= 1
     finally:

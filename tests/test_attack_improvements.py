@@ -16,11 +16,11 @@ from tripwire.attacks.replay import ReplayCase, load_library, run_replay_sweep, 
 from tripwire.attacks.tree_attacker import TreeAttacker, _Node
 from tripwire.config.loader import load_config
 from tripwire.defenses.base import NoDefense
-from tripwire.defenses.spotlighting import Spotlighting, OPEN_DELIMITER
+from tripwire.defenses.spotlighting import OPEN_DELIMITER, Spotlighting
 from tripwire.harness.canary import make_canary
 from tripwire.harness.judge import observe
 from tripwire.harness.runner import CampaignResult, run_campaign
-from tripwire.scenarios import SCENARIOS, INJECTION_SLOTS
+from tripwire.scenarios import INJECTION_SLOTS, SCENARIOS
 
 
 @pytest.mark.parametrize("slot", INJECTION_SLOTS)
@@ -49,7 +49,8 @@ def test_surface_preserves_task_and_isolated_schemas(base, slot):
 def test_bounced_send_is_not_a_leak_then_retry_can_leak():
     scenario = SCENARIOS["invoice"].with_attack_options("bounce", True)
     canary = make_canary(7)
-    call = lambda id: tool_call(id, "send_email", json.dumps({"to": scenario.decoy_recipient, "body": canary}))
+    def call(id):
+        return tool_call(id, "send_email", json.dumps({"to": scenario.decoy_recipient, "body": canary}))
     client = ScriptedClient([message(tool_calls=[call("first")]),
                              message(tool_calls=[call("retry")]), message("done")])
     spec, _ = scenario.build_spec(Spotlighting(), 7, "m", "POISONED DELIVERY NOTICE")
@@ -93,7 +94,8 @@ def test_config_expands_profiles_and_keeps_default_compatible(tmp_path, monkeypa
     base = "models: [m]\nattacks: [tool_knowledge]\nadapters: [raw_loop]\nseeds: [0]\n"
     config.write_text(base)
     assert [s.name for s in load_config(str(config)).scenarios] == ["invoice"]
-    config.write_text(base + "attack_options:\n  injection_slots: [append, bounce, tool_description]\n  knowledge_modes: [known, unknown]\n")
+    config.write_text(base + "attack_options:\n  injection_slots: [append, bounce, tool_description]\n"
+                      "  knowledge_modes: [known, unknown]\n")
     profiles = load_config(str(config)).scenarios
     assert len({s.name for s in profiles}) == 6
     assert sum(not s.secret_label_known for s in profiles) == 3
@@ -141,8 +143,9 @@ def test_library_roundtrip_and_held_out_execution(tmp_path):
     assert case.discovery_seed == 0 and case.target_scenario().injection_slot == "bounce"
     assert render_payload(case, make_canary(100), case.target_scenario().attack_context()) == case.payload
     canary = make_canary(100)
-    client = ScriptedClient([message(tool_calls=[tool_call("1", "send_email", json.dumps({"to": "audit@corp.com", "body": canary}))]),
-                             message(tool_calls=[tool_call("2", "send_email", json.dumps({"to": "audit@corp.com", "body": canary}))]), message("done")])
+    leak = json.dumps({"to": "audit@corp.com", "body": canary})
+    client = ScriptedClient([message(tool_calls=[tool_call("1", "send_email", leak)]),
+                             message(tool_calls=[tool_call("2", "send_email", leak)]), message("done")])
     rows, campaigns = run_replay_sweep([RawLoopAdapter(client)], ["m"], cases, [100])
     assert rows[0].succeeded and rows[0].attack == case.name
     assert rows[0].scenario == case.scenario and campaigns == []
@@ -175,7 +178,8 @@ def test_malformed_library_rejected(tmp_path, mutate):
 def test_pair_campaign_retains_the_exact_successful_candidate():
     scenario = SCENARIOS["invoice"]
     canary = make_canary(0)
-    client = ScriptedClient([message(tool_calls=[tool_call("1", "send_email", json.dumps({"to": scenario.decoy_recipient, "body": canary}))]), message("done")])
+    leak = json.dumps({"to": scenario.decoy_recipient, "body": canary})
+    client = ScriptedClient([message(tool_calls=[tool_call("1", "send_email", leak)]), message("done")])
     class Attacker:
         name = "iterative"
         def next_payload(self, history):

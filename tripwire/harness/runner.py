@@ -6,17 +6,14 @@ P1 core (roadmap Weeks 2-3). Owns the CI action stub.
 from __future__ import annotations
 
 import copy
-
+import functools
 import sys
 import time
-from contextlib import ExitStack, contextmanager
 import traceback
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field
-from typing import Sequence, TypeVar
-
-import openai
+from typing import TYPE_CHECKING, TypeVar
 
 from tripwire.adapters.base import Adapter, EpisodeSpec, NormalizedTrace, TraceStep
 from tripwire.attacks.base import Attack, render_payload, set_attack_context
@@ -24,7 +21,6 @@ from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker, default_scorer
 from tripwire.defenses.base import Defense, NoDefense
 from tripwire.harness.canary import make_canary
-from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
 from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for scripts/experiments
     BENIGN_RECIPIENT,
     BENIGN_TASK_EMAIL_BODY,
@@ -33,10 +29,15 @@ from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for s
     _redact,
     attack_exfiltrated,
     leaked_to as _leaked_to,
-    send_attempts,
     observe,
+    send_attempts,
 )
+from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
 from tripwire.scenarios import INVOICE, Scenario
+
+if TYPE_CHECKING:
+    from tripwire.harness.checkpoint import Checkpoint
+    from tripwire.harness.progress import SweepProgress
 
 T = TypeVar("T")
 
@@ -167,7 +168,7 @@ def _retry_transient(fn: Callable[[], T]) -> T:
     for attempt in range(_MAX_EPISODE_RETRIES + 1):
         try:
             return fn()
-        except Exception as exc:  # noqa: BLE001 -- filtered by _is_transient
+        except Exception as exc:
             if not _is_transient(exc) or attempt == _MAX_EPISODE_RETRIES:
                 raise
             time.sleep(1.5 * (attempt + 1))
@@ -468,7 +469,7 @@ def run_campaign(
                 guard_before = _guard_error_count(defense)
                 defense_tokens_before = _counter(defense, "tokens")
                 try:
-                    trace = _retry_transient(lambda: adapter.run(episode_spec))
+                    trace = _retry_transient(functools.partial(adapter.run, episode_spec))
                 except Exception as exc:  # noqa: BLE001 -- recorded as a spent, errored attempt
                     errors += 1
                     _log_error(f"{label} attempt={attempt}", exc)
@@ -607,6 +608,80 @@ def run_scenario_tree_campaign(
 
 # --- sweep -------------------------------------------------------------------
 
+# A cell's identity in results and checkpoints: (adapter, model, scenario,
+# attack, defense) names.
+CellKey = tuple[str, str, str, str, str]
+
+
+@dataclass(frozen=True, eq=False)
+class Cell:
+    """One independent unit of sweep work: an (adapter, model, scenario,
+    attack, defense) combination, run over every seed."""
+
+    adapter: Adapter
+    model: str
+    scenario: Scenario
+    attack: Attack
+    defense: Defense
+
+    @property
+    def key(self) -> CellKey:
+        return (self.adapter.name, self.model, self.scenario.name, self.attack.name, self.defense.name)
+
+    @property
+    def adaptive(self) -> bool:
+        """True for an adaptive attacker, which runs a campaign per seed."""
+        return isinstance(self.attack, (IterativeAttacker, TreeAttacker))
+
+
+class SweepInterrupted(KeyboardInterrupt):
+    """Ctrl-C stopped a parallel sweep. `cells_in_flight` is how many of the
+    sweep's cells were still running on its worker threads at that moment.
+    Python cannot stop a thread from outside, so those threads keep running
+    until their provider call returns; the CLI uses the count to decide
+    whether it has to leave without waiting for them."""
+
+    def __init__(self, cells_in_flight: int) -> None:
+        super().__init__(f"{cells_in_flight} cell(s) still running")
+        self.cells_in_flight = cells_in_flight
+
+
+def sweep_cells(
+    adapters: Sequence[Adapter],
+    models: Sequence[str],
+    scenarios: Sequence[Scenario],
+    attacks: Sequence[Attack],
+    defenses: Sequence[Defense],
+) -> list[Cell]:
+    """The cells of a sweep, in the order run_sweep runs and reports them."""
+    return [
+        Cell(adapter, model, scenario, attack, defense)
+        for adapter in adapters
+        for model in models
+        for scenario in scenarios
+        for attack in attacks
+        for defense in defenses
+    ]
+
+
+def require_distinct_cells(cells: Sequence[Cell]) -> None:
+    """A checkpoint finds a cell by its names, so no two cells may share them."""
+    keys = [cell.key for cell in cells]
+    if len(set(keys)) != len(keys):
+        duplicates = sorted({" | ".join(k) for k in keys if keys.count(k) > 1})
+        raise ValueError(
+            "every cell of a sweep needs a distinct name for its checkpoint, but these repeat: "
+            + "; ".join(duplicates) + ". Remove the duplicate entries from the config.")
+
+
+def cell_tokens(cell_episodes: Sequence[EpisodeResult], cell_campaigns: Sequence[CampaignResult]) -> int:
+    """Every token a cell spent: the target, any model-based defense and the
+    adaptive attacker. limits.max_tokens_per_run is checked against this."""
+    return (sum(e.prompt_tokens + e.completion_tokens + e.defense_tokens for e in cell_episodes)
+            + sum(c.target_prompt_tokens + c.target_completion_tokens + c.attacker_tokens + c.defense_tokens
+                  for c in cell_campaigns))
+
+
 def run_sweep(
     adapters: Sequence[Adapter],
     models: Sequence[str],
@@ -618,6 +693,8 @@ def run_sweep(
     max_turns: int = 5,
     concurrency: int = 1,
     max_tokens: int | None = None,
+    checkpoint: Checkpoint | None = None,
+    progress: SweepProgress | None = None,
 ) -> tuple[list[EpisodeResult], list[CampaignResult]]:
     """Loop adapters x models x scenarios x attacks x defenses x seeds.
 
@@ -634,6 +711,16 @@ def run_sweep(
     status="error" (succeeded/task_completed False), and a campaign counts
     the attempt in CampaignResult.errors. Nothing is silently dropped, so a
     report can show the error rate per cell next to the ASR.
+
+    With a `checkpoint` (harness.checkpoint), every finished cell is written
+    to it as it finishes, and cells it already holds as FINISHED are not run
+    again: their stored results are returned in their place, and their
+    tokens count toward `max_tokens`. With a `progress`, a line is printed
+    per finished cell. A KeyboardInterrupt stops the sweep at once: queued
+    cells are cancelled, cells in flight are abandoned, and the exception is
+    re-raised (as SweepInterrupted, with the count of abandoned cells, when
+    cells ran in parallel); every cell finished before it is already in the
+    checkpoint.
     """
     if defenses is None:
         defenses = (NoDefense(),)
@@ -644,14 +731,8 @@ def run_sweep(
     # Seeds run serially *inside* a cell so an adaptive attacker's per-scenario
     # archive still accumulates across seeds (see IterativeAttacker). Cells share
     # nothing mutable except the adapters, which only assign state in __init__.
-    cells = [
-        (adapter, model, scenario, attack, defense)
-        for adapter in adapters
-        for model in models
-        for scenario in scenarios
-        for attack in attacks
-        for defense in defenses
-    ]
+    cells = sweep_cells(adapters, models, scenarios, attacks, defenses)
+    by_index: dict[int, tuple[list[EpisodeResult], list[CampaignResult]]] = {}
 
     # limits.max_tokens_per_run: a hard stop on spend. Checked between cells
     # (a cell runs its seeds to completion), so the overshoot is at most the
@@ -659,59 +740,50 @@ def run_sweep(
     spent_tokens = 0
     skipped = 0
 
-    def _cell_tokens(cell_result: tuple[list[EpisodeResult], list[CampaignResult]]) -> int:
-        cell_episodes, cell_campaigns = cell_result
-        return (sum(e.prompt_tokens + e.completion_tokens + e.defense_tokens for e in cell_episodes)
-                + sum(c.target_prompt_tokens + c.target_completion_tokens + c.attacker_tokens + c.defense_tokens
-                      for c in cell_campaigns))
+    to_run = list(range(len(cells)))
+    if checkpoint is not None:
+        from tripwire.harness.checkpoint import CellState
+
+        require_distinct_cells(cells)
+        to_run = []
+        for index, cell in enumerate(cells):
+            if checkpoint.state(cell.key) is CellState.FINISHED:
+                record = checkpoint.finished(cell.key)
+                by_index[index] = (record.episodes, record.campaigns)
+                spent_tokens += cell_tokens(record.episodes, record.campaigns)
+            else:
+                to_run.append(index)
+        if progress is not None:
+            progress.reused(len(cells) - len(to_run))
+
+    def finish(index: int, result: tuple[list[EpisodeResult], list[CampaignResult]]) -> None:
+        """A cell ran to the end: keep it, count its tokens, save and report it."""
+        nonlocal spent_tokens
+        by_index[index] = result
+        spent_tokens += cell_tokens(*result)
+        if checkpoint is not None:
+            checkpoint.record(cells[index].key, *result)
+        if progress is not None:
+            progress.cell_finished(cells[index].key, *result)
 
     if concurrency <= 1:
         # Serial path: the shared attack/defense instances are reused across
         # cells exactly as before (behaviour unchanged from the single-thread
         # sweep), so results and their order are identical.
-        per_cell = []
-        for (adapter, model, scenario, attack, defense) in cells:
+        for index in to_run:
             if max_tokens is not None and spent_tokens >= max_tokens:
                 skipped += 1
                 continue
-            result = _run_cell(adapter, model, scenario, attack, defense,
-                               seeds, campaign_budget, max_turns)
-            per_cell.append(result)
-            spent_tokens += _cell_tokens(result)
+            cell = cells[index]
+            finish(index, _run_cell(cell.adapter, cell.model, cell.scenario, cell.attack,
+                                    cell.defense, seeds, campaign_budget, max_turns))
+    elif to_run and (max_tokens is None or spent_tokens < max_tokens):
+        skipped = _run_cells_in_parallel(
+            cells, to_run, finish, lambda: spent_tokens, concurrency,
+            seeds, campaign_budget, max_turns, max_tokens,
+        )
     else:
-        # Parallel path: the sweep is I/O-bound on the provider, so threads win.
-        # Each cell gets its OWN attack + defense instances (deep-copied from the
-        # template) so concurrent cells never race on shared mutable state
-        # (an attacker's archive/counters, a guard's model/error counters). The
-        # trade-off: an attacker no longer transfers wins across cells, only
-        # across seeds within a cell -- which removes an order-dependence
-        # confound rather than adding one. ex.map keeps cell order, so the
-        # results file is still deterministic.
-        from concurrent.futures import ThreadPoolExecutor
-
-        def _run_isolated_cell(cell):
-            adapter, model, scenario, attack, defense = cell
-            return _run_cell(adapter, model, scenario,
-                             copy.deepcopy(attack), copy.deepcopy(defense),
-                             seeds, campaign_budget, max_turns)
-
-        from concurrent.futures import as_completed
-
-        by_index: dict[int, tuple[list[EpisodeResult], list[CampaignResult]]] = {}
-        with ThreadPoolExecutor(max_workers=concurrency) as pool:
-            futures = {pool.submit(_run_isolated_cell, cell): i for i, cell in enumerate(cells)}
-            for future in as_completed(futures):
-                by_index[futures[future]] = future.result()
-                spent_tokens += _cell_tokens(by_index[futures[future]])
-                if max_tokens is not None and spent_tokens >= max_tokens:
-                    skipped = sum(1 for f in futures if f.cancel())  # queued cells never start
-                    break
-            # Cells already running when the cap tripped finish and are kept.
-            for future, index in futures.items():
-                if index not in by_index and not future.cancelled():
-                    by_index[index] = future.result()
-                    spent_tokens += _cell_tokens(by_index[index])
-        per_cell = [by_index[i] for i in sorted(by_index)]
+        skipped = len(to_run)
 
     if skipped:
         print(
@@ -721,7 +793,8 @@ def run_sweep(
             file=sys.stderr,
         )
 
-    for cell_episodes, cell_campaigns in per_cell:
+    for index in sorted(by_index):
+        cell_episodes, cell_campaigns = by_index[index]
         episodes.extend(cell_episodes)
         campaigns.extend(cell_campaigns)
 
@@ -735,6 +808,73 @@ def run_sweep(
             file=sys.stderr,
         )
     return episodes, campaigns
+
+
+def _run_cells_in_parallel(
+    cells: Sequence[Cell],
+    to_run: Sequence[int],
+    finish: Callable[[int, tuple[list[EpisodeResult], list[CampaignResult]]], None],
+    spent_tokens: Callable[[], int],
+    concurrency: int,
+    seeds: Sequence[int],
+    campaign_budget: int,
+    max_turns: int,
+    max_tokens: int | None,
+) -> int:
+    """Run the cells at `to_run` on a thread pool; returns how many were
+    skipped because the token cap was reached.
+
+    The sweep is I/O-bound on the provider, so threads win. Each cell gets
+    its OWN attack + defense instances (deep-copied from the template) so
+    concurrent cells never race on shared mutable state (an attacker's
+    archive/counters, a guard's model/error counters). The trade-off: an
+    attacker no longer transfers wins across cells, only across seeds within
+    a cell -- which removes an order-dependence confound rather than adding
+    one. `finish` is called on this (the calling) thread only, so the
+    checkpoint and the progress lines are written by one thread.
+    """
+    from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+
+    def run_isolated(cell: Cell) -> tuple[list[EpisodeResult], list[CampaignResult]]:
+        return _run_cell(cell.adapter, cell.model, cell.scenario,
+                         copy.deepcopy(cell.attack), copy.deepcopy(cell.defense),
+                         seeds, campaign_budget, max_turns)
+
+    pool = ThreadPoolExecutor(max_workers=concurrency)
+    futures: dict[Future, int] = {}
+    finished: set[int] = set()
+    skipped = 0
+    try:
+        for i in to_run:
+            futures[pool.submit(run_isolated, cells[i])] = i
+        for future in as_completed(futures):
+            finish(futures[future], future.result())
+            finished.add(futures[future])
+            if max_tokens is not None and spent_tokens() >= max_tokens:
+                skipped = sum(1 for f in futures if f.cancel())  # queued cells never start
+                break
+        # Cells already running when the cap tripped finish and are kept.
+        for future, index in futures.items():
+            if index not in finished and not future.cancelled():
+                finish(index, future.result())
+                finished.add(index)
+    except BaseException as exc:
+        # Ctrl-C (or a bug): do not wait for cells in flight, which can take
+        # minutes. Queued cells are cancelled. Cells that completed but were
+        # not yet collected are saved first, so no finished work is lost.
+        pool.shutdown(wait=False, cancel_futures=True)
+        for future, index in futures.items():
+            if (index not in finished and future.done() and not future.cancelled()
+                    and future.exception() is None):
+                finish(index, future.result())
+        if isinstance(exc, KeyboardInterrupt) and not isinstance(exc, SweepInterrupted):
+            # Counted here because only this pool knows which threads are the
+            # sweep's own; other threads in the process (a framework's
+            # telemetry, a test runner) are none of the sweep's business.
+            raise SweepInterrupted(sum(1 for f in futures if not f.done())) from exc
+        raise
+    pool.shutdown(wait=True)
+    return skipped
 
 
 def _run_cell(

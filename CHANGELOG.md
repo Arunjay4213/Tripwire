@@ -5,7 +5,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.3.0] - unreleased (prepared 2026-12-08)
+## [0.4.0] - 2026-12-20
+
+New commands to check the setup, plan, resume, report on, compare and gate sweeps; a documentation site; lint and type checks; and CI and release work.
+
+### Added
+
+- **`tripwire report RESULTS.json`** turns a results file into a self-contained HTML report, a Markdown summary for GitHub job summaries, or JUnit XML with one test case per cell (`--format`, `-o`, `--threshold`, `--title`; `docs/reports.md`).
+- **`tripwire diff BASE.json NEW.json`** compares two sweeps cell by cell, with a Newcombe interval and a Fisher exact test per metric, Holm-corrected across the whole report, and a verdict per cell (`REGRESSED`, `IMPROVED`, `MIXED`, `NO_SIGNIFICANT_CHANGE`, ...).
+  `--fail-on-regression` exits 4; `--ignore FIELD` compares across a field such as the model (`docs/diff.md`).
+- **`tripwire doctor`** checks Python, the `.env` file, the active provider key and base URL, the config, each model (one small call, plus one that offers a tool) and the optional packages the configured adapters need, and prints the next step for every problem; `--offline`, `--json`, `--timeout` (`docs/troubleshooting.md`).
+- **`tripwire gate RESULTS.json`** and a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.4.0`), the packaged form of `scripts/ci/check_asr_threshold.py`; see `docs/ci-gate.md`.
+  `tripwire gate` exits 5 when the gate fails; `scripts/ci/check_asr_threshold.py` stays as a wrapper with its old exit codes.
+- **Checkpoints and resume.** Every sweep appends each finished cell to `<output>.partial.jsonl` with a fingerprint of the sweep.
+  `--resume` runs only the missing cells and the cells whose every run errored, and refuses a checkpoint made by a different sweep; `--restart` deletes the checkpoint and starts over (`docs/running-sweeps.md`).
+- **`--dry-run`** validates the config and prints the sweep plan (cells, episodes, campaigns, a bound on target-model calls, the token limit, any checkpoint) without calling the provider; `--estimate-from RESULTS` adds a token estimate from an earlier run.
+- **A progress line per finished cell** on stderr, with tokens, errors, elapsed time and an estimate of the time left.
+- **`tripwire --version`**; `tripwire.__version__` is read from the package metadata, with `pyproject.toml` as the single source.
+- **A documentation site** at https://arunjay4213.github.io/Tripwire/ (mkdocs, built strictly on every pull request and deployed from `main`), with getting started, a configuration reference, guides, the leaderboard pages and a Python API reference.
+  Internal working documents moved to `docs/internal/` and are not published.
+  The site builds into `build/docs-site`, so a local docs build never touches the committed leaderboard page in `site/`.
+- `tripwire.harness.results_io.load_results` reads both results-file shapes (`.json` or `.json.gz`) back into dataclasses, and `tripwire.harness.aggregate` computes cells and findings without printing; `report`, `diff` and `gate` use both.
+- `stats.py` adds Fisher's exact test, the Holm correction and `z_for_alpha`, next to the Newcombe difference interval.
+- Provider call failures are classified (authentication, model not found, endpoint not found, rate limit, quota, network or DNS, timeout, tools not supported) so `doctor` can name the fix.
+- **CI and project files:** tests on Python 3.11, 3.12 and 3.13 on Linux, macOS and Windows; a package check job (`scripts/ci/check_package.py`: build, `twine check`, install the wheel); a lint workflow (`lint.yml`) with ruff and pyright; weekly grouped Dependabot updates; issue forms and a pull request template; the `Typing :: Typed` classifier.
+
+### Changed
+
+- **An existing checkpoint stops a plain re-run.** If `<output>.partial.jsonl` holds finished cells from an unfinished sweep, `tripwire --config ...` stops before calling the provider and asks for `--resume` or `--restart`.
+  A checkpoint with no finished cell is replaced with a note.
+- **Ctrl-C exits with code 130**, keeps the checkpoint, and prints the command to resume.
+  Under `--concurrency` it no longer waits for the cells in flight.
+- **The results file is written to a temporary file and then renamed**, so a crash while writing never replaces a complete results file with a partial one.
+- **Config mistakes that used to be tracebacks are one-line errors** that name the file, the field, the bad value and what is allowed: YAML syntax errors with line and column, tab indentation, a directory or non-UTF-8 file, empty names, wrong shapes, and unknown names with a "did you mean" hint.
+- **A key written twice in the config is rejected**, because YAML would silently keep only the last one.
+  Anchors and merges still work.
+- A config that lists a framework adapter whose optional package is not installed warns before the sweep and names the extra to install.
+- The release workflow runs the offline tests and the package check before publishing, publishes exactly the checked files, and creates the GitHub release with this changelog's section as its body.
+
+### Fixed
+
+- **An empty `attack_options:` block is accepted** and means the defaults, like the other option blocks; it used to be an error.
+
+## [0.3.0] - 2026-12-08
 
 ### Added
 

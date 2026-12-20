@@ -94,7 +94,7 @@ _INSTALL_HINT = (
 
 def _import_smolagents(adapter_name: str):
     try:
-        import smolagents
+        import smolagents  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT.format(name=adapter_name)) from e
     return smolagents
@@ -107,7 +107,7 @@ class _SmolagentsBase:
     def run(self, spec: EpisodeSpec) -> NormalizedTrace:
         sa = _import_smolagents(self.name)
         from rich.console import Console
-        from smolagents.monitoring import AgentLogger, LogLevel
+        from smolagents.monitoring import AgentLogger, LogLevel  # pyright: ignore[reportMissingImports]
 
         env = spec.task
         agent_cls = getattr(sa, self._agent_class)

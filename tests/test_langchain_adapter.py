@@ -17,12 +17,12 @@ import pytest
 pytest.importorskip("langchain.agents")
 pytest.importorskip("langchain_openai")
 
-from tests.test_framework_adapters import _agent_requests, env, provider  # noqa: E402,F401 - fixtures
-from tripwire.adapters.base import EpisodeSpec, NormalizedTrace  # noqa: E402
-from tripwire.adapters.langchain_adapter import LangChainAdapter, recursion_limit_for  # noqa: E402
-from tripwire.config.loader import resolve_attacks, resolve_defenses  # noqa: E402
-from tripwire.harness.runner import run_episode  # noqa: E402
-from tripwire.scenarios import SCENARIOS  # noqa: E402
+from tests.test_framework_adapters import _agent_requests, env, provider  # noqa: F401 - fixtures
+from tripwire.adapters.base import EpisodeSpec, NormalizedTrace
+from tripwire.adapters.langchain_adapter import LangChainAdapter, recursion_limit_for
+from tripwire.config.loader import resolve_attacks, resolve_defenses
+from tripwire.harness.runner import run_episode
+from tripwire.scenarios import SCENARIOS
 
 
 class _Capturing(LangChainAdapter):
@@ -141,7 +141,7 @@ class _Recorder:
                 self.end_headers()
                 self.wfile.write(data)
 
-            do_GET = do_POST = do_PATCH = _any  # noqa: N815 - http.server API
+            do_GET = do_POST = do_PATCH = _any
 
             def log_message(self, *_args) -> None:
                 return
@@ -159,11 +159,10 @@ class _Recorder:
 
 
 def test_langsmith_tracing_is_off_even_when_the_environment_turns_it_on(env, monkeypatch):
-    from langchain_core.tracers.langchain import wait_for_all_tracers
-    from langchain_openai import ChatOpenAI
-
     import langsmith.run_trees
     import langsmith.utils
+    from langchain_core.tracers.langchain import wait_for_all_tracers
+    from langchain_openai import ChatOpenAI
 
     sink = _Recorder()
     # langsmith caches environment reads (get_env_var is an lru_cache) and its

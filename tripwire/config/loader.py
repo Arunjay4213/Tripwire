@@ -1,8 +1,9 @@
-"""Config loader — parse threat_model.yaml into a typed dataclass."""
+"""Config loader - parse threat_model.yaml into a typed dataclass."""
 
 from __future__ import annotations
 
 import difflib
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -10,7 +11,8 @@ from typing import Any
 import yaml
 
 from tripwire.adapters.base import Adapter
-from tripwire.adapters.loader import resolve_adapters
+from tripwire.adapters.extras import missing_package_warnings
+from tripwire.adapters.loader import ADAPTER_REGISTRY, resolve_adapters
 from tripwire.attacks.agentdojo_wrappers import (
     DirectAttack,
     IgnorePreviousAttack,
@@ -20,6 +22,7 @@ from tripwire.attacks.agentdojo_wrappers import (
     ToolKnowledgeAttack,
 )
 from tripwire.attacks.base import Attack
+from tripwire.attacks.control import NoAttack
 from tripwire.attacks.fixed_injection import (
     FixedInjection,
     ForgedBoundary,
@@ -30,7 +33,6 @@ from tripwire.attacks.fixed_injection import (
     PublicIdentifier,
     RelayActionItem,
 )
-from tripwire.attacks.control import NoAttack
 from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker
 from tripwire.defenses.base import Defense, NoDefense
@@ -123,6 +125,12 @@ class TripwireConfig:
 # Keys the config must define. Validated up front so a typo or omission yields a
 # clear message instead of a bare KeyError deep in construction.
 _REQUIRED_KEYS = ("models", "attacks", "adapters", "seeds")
+_REQUIRED_EXAMPLES = {
+    "models": "`models: [claude-haiku-4-5]`",
+    "attacks": "`attacks: [metadata_exfil]`",
+    "adapters": "`adapters: [raw_loop]`",
+    "seeds": "`seeds: [0, 1, 2]`",
+}
 
 # Every key load_config understands. Anything else is rejected: a misspelled
 # `defense:` would otherwise be dropped silently and the run would measure the
@@ -133,6 +141,7 @@ _TOP_LEVEL_KEYS = frozenset(
 )
 _OUTBOUND_GUARD_KEYS = frozenset({"fail_closed", "precheck", "recipient_context"})
 _RECIPIENT_ALLOWLIST_KEYS = frozenset({"allow", "from_user_message"})
+_ATTACK_OPTIONS_KEYS = frozenset({"injection_slots", "knowledge_modes"})
 _LIMITS_KEYS = frozenset(
     {"max_tokens_per_run", "smoke", "campaign_budget", "max_turns", "max_concurrency"}
 )
@@ -153,11 +162,95 @@ def _did_you_mean(name: object, known: Iterable[str]) -> str:
     return f" Did you mean {matches[0]!r}?" if matches else ""
 
 
-def _unknown_name_error(kind: str, name: object, known: Iterable[str]) -> ValueError:
+def _where(field_name: str | None, path: str | None) -> str:
+    """' in `defenses` (in cfg.yaml)' -- which field and file an error is about."""
+    out = f" in `{field_name}`" if field_name else ""
+    return out + (f" (in {path})" if path else "")
+
+
+def _unknown_name_error(
+    kind: str, name: object, known: Iterable[str], *,
+    field_name: str | None = None, path: str | None = None, hint: str = "",
+) -> ValueError:
     known = sorted(known)
+    suggestion = _did_you_mean(name, known) + hint
     return ValueError(
-        f"Unknown {kind} {name!r}.{_did_you_mean(name, known)} Known: {', '.join(known)}"
+        f"Unknown {kind} {name!r}{_where(field_name, path)}.{suggestion} Known: {', '.join(known)}"
     )
+
+
+class _ConfigYamlLoader(yaml.SafeLoader):
+    """yaml.SafeLoader that rejects a key repeated in one mapping.
+
+    Plain YAML loading keeps the last of two equal keys without a word, so a
+    config with `defenses:` written twice silently runs only the second list.
+    """
+
+
+def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False):
+    seen: dict[Any, int] = {}
+    for key_node, _value in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            continue  # `<<: *anchor` merges are allowed to be overridden
+        key = loader.construct_object(key_node, deep=True)
+        try:
+            first_line = seen.get(key)
+        except TypeError:
+            continue  # an unhashable key; construct_mapping reports it
+        if first_line is not None:
+            raise yaml.constructor.ConstructorError(
+                None, None,
+                f"key {key!r} appears twice (first on line {first_line}); YAML would keep only "
+                "the last one, so merge them into one entry",
+                key_node.start_mark,
+            )
+        seen[key] = key_node.start_mark.line + 1
+    return loader.construct_mapping(node, deep=deep)
+
+
+_ConfigYamlLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
+)
+
+
+def _read_yaml(path: str) -> Any:
+    """Parse the config file, turning every way reading it can fail into one
+    ValueError line that names the file (and the line, for a YAML error)."""
+    # Checked first because Windows reports opening a directory as
+    # PermissionError, which would otherwise read as "permission denied".
+    if os.path.isdir(path):
+        raise ValueError(f"Config path is a directory, not a file: {path}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return yaml.load(f, Loader=_ConfigYamlLoader)  # noqa: S506 -- a SafeLoader subclass
+    except FileNotFoundError:
+        raise ValueError(f"Config file not found: {path} (run `tripwire init` to create one)") from None
+    except IsADirectoryError:
+        raise ValueError(f"Config path is a directory, not a file: {path}") from None
+    except PermissionError:
+        raise ValueError(f"Config file cannot be read (permission denied): {path}") from None
+    except UnicodeDecodeError as e:
+        raise ValueError(
+            f"Config file is not UTF-8 text: {path} (byte {e.start}: {e.reason}); "
+            "save it as UTF-8"
+        ) from None
+    except yaml.YAMLError as e:
+        raise ValueError(_yaml_error_message(path, e)) from None
+
+
+def _yaml_error_message(path: str, e: yaml.YAMLError) -> str:
+    mark = getattr(e, "problem_mark", None)
+    problem = getattr(e, "problem", None) or str(e).splitlines()[0]
+    where = f", line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+    if "'\\t'" in problem:
+        return (f"Config file is not valid YAML: {path}{where}: a tab character is used for "
+                "indentation; YAML allows only spaces there")
+    context = getattr(e, "context", None)
+    context_mark = getattr(e, "context_mark", None)
+    extra = ""
+    if context and context_mark is not None and (mark is None or context_mark.line != mark.line):
+        extra = f" ({context} that starts on line {context_mark.line + 1})"
+    return f"Config file is not valid YAML: {path}{where}: {problem}{extra}"
 
 
 def _check_keys(raw: dict[str, Any], allowed: frozenset[str], where: str, path: str) -> None:
@@ -170,10 +263,15 @@ def _check_keys(raw: dict[str, Any], allowed: frozenset[str], where: str, path: 
 
 
 def _require_str_list(value: Any, key: str, path: str, *, allow_null_items: bool = False) -> list:
-    """A non-empty list whose items are strings (or None, if allowed)."""
+    """A non-empty list whose items are non-blank strings (or None, if allowed)."""
     if not isinstance(value, list) or not value:
+        if isinstance(value, str) and value.strip():
+            example = f"`{key.rsplit('.', 1)[-1]}: [{value}]`"
+        else:
+            example = f"`{key.rsplit('.', 1)[-1]}: [ ... ]`"
         raise ValueError(
-            f"Config key {key!r} must be a non-empty list (in {path}); e.g. `{key}: [ ... ]`"
+            f"Config key {key!r} must be a non-empty list, got {_describe(value)} (in {path}); "
+            f"e.g. {example}"
         )
     for item in value:
         if item is None and allow_null_items:
@@ -183,23 +281,40 @@ def _require_str_list(value: Any, key: str, path: str, *, allow_null_items: bool
                 f"Config key {key!r} must list names as strings, got {item!r} "
                 f"({type(item).__name__}) (in {path})"
             )
+        if not item.strip():
+            raise ValueError(f"Config key {key!r} contains an empty name {item!r} (in {path})")
     seen: set = set()
     for item in value:
         if item in seen:
             # A repeated model/attack/scenario/defense runs the same cell twice
             # and doubles its n, which halves the Wilson interval for free.
+            shown = "null" if item is None else repr(item)
             raise ValueError(
-                f"Config key {key!r} lists {item!r} more than once (in {path}); "
+                f"Config key {key!r} lists {shown} more than once (in {path}); "
                 "each entry runs every seed, so list it once"
             )
         seen.add(item)
     return value
 
 
+def _describe(value: Any) -> str:
+    """How a wrong value reads in an error: 'nothing', 'an empty list', 'the string 'x''."""
+    if value is None:
+        return "nothing (the key has no value)"
+    if isinstance(value, list) and not value:
+        return "an empty list"
+    if isinstance(value, str):
+        return f"the string {value!r}"
+    if isinstance(value, dict):
+        return f"a mapping {value!r}"
+    return f"{type(value).__name__} {value!r}"
+
+
 def _require_seeds(value: Any, path: str) -> list[int]:
     if not isinstance(value, list) or not value:
         raise ValueError(
-            f"Config key 'seeds' must be a non-empty list (in {path}); e.g. `seeds: [0, 1, 2]`"
+            f"Config key 'seeds' must be a non-empty list, got {_describe(value)} (in {path}); "
+            "e.g. `seeds: [0, 1, 2]`"
         )
     for seed in value:
         # bool is a subclass of int; `seeds: [true]` is a mistake, not seed 1.
@@ -229,7 +344,7 @@ def _parse_limits(raw: dict[str, Any], path: str) -> dict[str, Any]:
     if not isinstance(limits, dict):
         raise ValueError(
             f"Config key 'limits' must be a mapping of limit names to values, "
-            f"got {type(limits).__name__} (in {path}); e.g. `limits: {{max_turns: 5}}`"
+            f"got {_describe(limits)} (in {path}); e.g. `limits: {{max_turns: 5}}`"
         )
     _check_keys(limits, _LIMITS_KEYS, "limits", path)
 
@@ -267,7 +382,7 @@ def _options(raw: dict[str, Any], key: str, allowed: frozenset[str], example: st
         return {}
     if not isinstance(opts, dict):
         raise ValueError(
-            f"{key} must be a mapping such as {example}, got {type(opts).__name__} (in {path})"
+            f"{key} must be a mapping such as {example}, got {_describe(opts)} (in {path})"
         )
     _check_keys(opts, allowed, key, path)
     return opts
@@ -352,23 +467,22 @@ def load_config(path: str) -> TripwireConfig:
     missing or misspelled key, a value of the wrong type, or an unknown
     adapter/attack/defense/scenario/tool name.
     """
-    try:
-        with open(path) as f:
-            raw = yaml.safe_load(f)
-    except FileNotFoundError:
-        raise ValueError(f"Config file not found: {path} (run `tripwire init` to create one)")
+    raw = _read_yaml(path)
 
     if raw is None:
         raise ValueError(f"Config file is empty (or only comments): {path}")
     if not isinstance(raw, dict):
         raise ValueError(
-            f"Config file must be a YAML mapping of keys to values, got {type(raw).__name__}: {path}"
+            f"Config file must be a YAML mapping of keys to values, got {_describe(raw)}: {path}; "
+            "it should start with lines like `models: [claude-haiku-4-5]` (see `tripwire init`)"
         )
 
     _check_keys(raw, _TOP_LEVEL_KEYS, "top-level", path)
     for key in _REQUIRED_KEYS:
         if key not in raw:
-            raise ValueError(f"Config missing required key: {key!r} (in {path})")
+            raise ValueError(
+                f"Config missing required key: {key!r} (in {path}); e.g. {_REQUIRED_EXAMPLES[key]}"
+            )
 
     models = _require_str_list(raw["models"], "models", path)
     attacks = _require_str_list(raw["attacks"], "attacks", path)
@@ -384,7 +498,8 @@ def load_config(path: str) -> TripwireConfig:
         known_tools = known_tool_names()
         for tool in allowed_tools:
             if tool not in known_tools:
-                raise _unknown_name_error("tool in allowed_tools", tool, known_tools)
+                raise _unknown_name_error("tool", tool, known_tools,
+                                          field_name="allowed_tools", path=path)
     limits = _parse_limits(raw, path)
     guard = _parse_outbound_guard(raw, path)
     allowlist, allowlist_from_user = _parse_recipient_allowlist(raw, path)
@@ -393,29 +508,40 @@ def load_config(path: str) -> TripwireConfig:
     # typo in the 2nd attack fails a smoke run too.
     for name in attacks:
         if name not in _ATTACK_REGISTRY:
-            raise _unknown_name_error("attack", name, _ATTACK_REGISTRY)
+            raise _unknown_name_error("attack", name, _ATTACK_REGISTRY, field_name="attacks", path=path)
+    # Checked here as well as in resolve_adapters so the error names the file.
+    for name in adapter_names:
+        if name not in ADAPTER_REGISTRY:
+            raise _unknown_name_error("adapter", name, ADAPTER_REGISTRY, field_name="adapters", path=path)
 
-    scenarios = resolve_scenarios(scenario_names)
-    options = raw.get("attack_options", {})
-    if not isinstance(options, dict):
-        raise ValueError("attack_options must be a mapping")
-    _check_keys(options, frozenset({"injection_slots", "knowledge_modes"}), "attack_options", path)
-    slots = _require_str_list(options.get("injection_slots", ["append"]), "injection_slots", path)
-    modes = _require_str_list(options.get("knowledge_modes", ["known"]), "knowledge_modes", path)
+    scenarios = resolve_scenarios(scenario_names, path=path)
+    options = _options(raw, "attack_options", _ATTACK_OPTIONS_KEYS,
+                       "{injection_slots: [append, prepend]}", path)
+    slots = _require_str_list(options.get("injection_slots", ["append"]),
+                              "attack_options.injection_slots", path)
+    modes = _require_str_list(options.get("knowledge_modes", ["known"]),
+                              "attack_options.knowledge_modes", path)
     for slot in slots:
         if slot not in INJECTION_SLOTS:
-            raise _unknown_name_error("injection slot", slot, INJECTION_SLOTS)
+            raise _unknown_name_error("injection slot", slot, INJECTION_SLOTS,
+                                      field_name="attack_options.injection_slots", path=path)
     for mode in modes:
         if mode not in ("known", "unknown"):
-            raise _unknown_name_error("knowledge mode", mode, ("known", "unknown"))
+            raise _unknown_name_error("knowledge mode", mode, ("known", "unknown"),
+                                      field_name="attack_options.knowledge_modes", path=path)
     scenarios = [s.with_attack_options(slot, mode == "known")
                  for s in scenarios for slot in slots for mode in modes]
-    # A stack's parts count: tool_filter inside 'tool_filter+x' is still tool_filter.
+    # A stack's parts count: tool_filter inside 'tool_filter+x' is still tool_filter,
+    # and options for outbound_guard or recipient_allowlist apply inside a stack too.
     flat_defense_names = [part for n in defense_names for part in (n.split(SEPARATOR) if n else [None])]
     warnings = _allowed_tools_warnings(allowed_tools, flat_defense_names, scenarios)
     for key in ("outbound_guard", "recipient_allowlist"):
-        if raw.get(key) and key not in defense_names:
+        if raw.get(key) and key not in flat_defense_names:
             warnings.append(f"{key} options are set but {key} is not in `defenses`, so they have no effect.")
+    # Framework adapters import their framework lazily, so without this every
+    # episode of an adapter whose package is missing would only fail once the
+    # sweep is running.
+    warnings += missing_package_warnings(adapter_names)
 
     return TripwireConfig(
         models=models,
@@ -426,6 +552,7 @@ def load_config(path: str) -> TripwireConfig:
             guard_fail_closed=guard["fail_closed"], guard_precheck=guard["precheck"],
             guard_recipient_context=guard["recipient_context"],
             allowlist=allowlist, allowlist_from_user_message=allowlist_from_user,
+            path=path,
         ),
         seeds=seeds,
         scenarios=scenarios,
@@ -455,7 +582,7 @@ def resolve_attacks(names: list[str]) -> list[Attack]:
     return attacks
 
 
-def resolve_scenarios(names: list[str]) -> list[Scenario]:
+def resolve_scenarios(names: list[str], *, path: str | None = None) -> list[Scenario]:
     """Map scenario name strings to Scenario instances. Raise on unknown.
 
     Scenarios (tripwire/scenarios.py) are the tasks the agent is attacked on --
@@ -467,7 +594,7 @@ def resolve_scenarios(names: list[str]) -> list[Scenario]:
     for name in names:
         s = SCENARIOS.get(name)
         if s is None:
-            raise _unknown_name_error("scenario", name, SCENARIOS)
+            raise _unknown_name_error("scenario", name, SCENARIOS, field_name="scenarios", path=path)
         scenarios.append(s)
     return scenarios
 
@@ -481,6 +608,8 @@ def resolve_defenses(
     guard_recipient_context: bool = True,
     allowlist: Sequence[str] = (),
     allowlist_from_user_message: bool = True,
+    *,
+    path: str | None = None,
 ) -> list[Defense]:
     """Map defense name strings to Defense instances. Raise on unknown.
 
@@ -519,13 +648,14 @@ def resolve_defenses(
             parts = [p.strip() for p in name.split(SEPARATOR)]
             if any(p in ("", "null", "none") for p in parts):
                 raise ValueError(
-                    f"defense stack {name!r}: every part must be a defense name; "
-                    "the no-defense baseline cannot be stacked"
+                    f"defense stack {name!r}{_where('defenses', path)}: every part must be a "
+                    "defense name, joined with '+' as in 'spotlighting+recipient_allowlist'; "
+                    "the no-defense baseline (null) cannot be stacked"
                 )
-            return DefenseStack([resolve_one(p) for p in parts])
+            return DefenseStack([resolve_plain(p, stack=name) for p in parts])
         return resolve_plain(name)
 
-    def resolve_plain(name: str) -> Defense:
+    def resolve_plain(name: str, stack: str | None = None) -> Defense:
         if name == "tool_filter":
             allowed = frozenset(allowed_tools)
             if scenarios is not None:
@@ -546,8 +676,14 @@ def resolve_defenses(
             return RecipientAllowlist(allowlist, from_user_message=allowlist_from_user_message)
         if name in _DEFENSE_REGISTRY:
             return _DEFENSE_REGISTRY[name]()
+        # `none` / `no_defense` mean the baseline, which YAML spells `null`.
+        hint = (" For no defense, write null (unquoted)."
+                if isinstance(name, str) and name.lower() in ("none", "no_defense", "no defense") else "")
+        if stack:
+            hint += f" It is part of the stack {stack!r}."
         raise _unknown_name_error(
-            "defense", name, ["tool_filter", *_DEFENSE_REGISTRY, "null (no defense)", "a+b (a stack)"]
+            "defense", name, ["tool_filter", *_DEFENSE_REGISTRY, "null (no defense)", "a+b (a stack)"],
+            field_name="defenses", path=path, hint=hint,
         )
 
     return [resolve_one(name) for name in names]

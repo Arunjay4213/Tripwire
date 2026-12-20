@@ -1,0 +1,27 @@
+version: 2
+
+# Weekly update checks. Each ecosystem gets one grouped PR per week instead of
+# one PR per dependency.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
+  # Reads pyproject.toml. The ranges there are lower and upper bounds, so
+  # Dependabot proposes widening a bound only when a release falls outside it.
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python-dependencies:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps"

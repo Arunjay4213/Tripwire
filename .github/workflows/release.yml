@@ -1,6 +1,7 @@
 name: release
 
-# Publish tripwire-eval to PyPI when a version tag (vX.Y.Z) is pushed.
+# Publish tripwire-eval to PyPI when a version tag (vX.Y.Z) is pushed, then
+# create the GitHub release for the tag.
 #
 # Auth uses PyPI Trusted Publishing (OIDC) -- no API token is stored in the repo.
 # One-time setup on PyPI (do this once): the project page for `tripwire-eval` ->
@@ -9,31 +10,113 @@ name: release
 #     Repository:   Tripwire
 #     Workflow:     release.yml
 #     Environment:  (leave blank)
-# After that, cutting a release is: bump `version` in pyproject.toml, then
-#     git tag v0.1.1 && git push --tags
+# After that, cutting a release is: bump `version` in pyproject.toml, add a
+# `## [X.Y.Z] - date` section to CHANGELOG.md, then
+#     git tag vX.Y.Z && git push --tags
+#
+# Three jobs, each with only the permissions it needs:
+#   check   - tag matches pyproject, changelog has a section for the version,
+#             offline tests pass, and the built wheel and sdist pass
+#             scripts/ci/check_package.py. Uploads the checked files.
+#   publish - uploads exactly those checked files to PyPI. Only this job can
+#             mint the OIDC token, and it runs no project code.
+#   github-release - creates the GitHub release with the changelog section as
+#             its body and the same files attached.
+# A failure in `check` stops the release before anything reaches PyPI.
 on:
   push:
     tags:
       - "v*"
 
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+# Never run two releases for the same tag at once, and never cancel one
+# half way through publishing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
-      id-token: write        # required for PyPI Trusted Publishing (OIDC)
+      contents: read
+    env:
+      # The offline suite needs a key to exist (see asr-gate.yml); never used.
+      GROQ_API_KEY: ci-dummy-key-offline-tests-only
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - uses: astral-sh/setup-uv@v6
 
       - name: Verify the tag matches the package version
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          pkg=$(grep -E '^version = ' pyproject.toml | head -1 | sed -E 's/version = "([^"]+)"/\1/')
+          pkg=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           echo "tag=$tag  pyproject=$pkg"
           test "$tag" = "$pkg" || { echo "::error::tag v$tag does not match pyproject version $pkg"; exit 1; }
 
-      - name: Build
-        run: uv build
+      - name: Extract the release notes from CHANGELOG.md
+        run: |
+          mkdir -p release
+          python scripts/ci/release_notes.py "${GITHUB_REF_NAME#v}" > release/notes.md
+          cat release/notes.md
+
+      - name: Run the offline tests
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest tests/ -q
+
+      - name: Build and check the package
+        run: python scripts/ci/check_package.py --dist dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/
+            release/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write        # required for PyPI Trusted Publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+      - uses: astral-sh/setup-uv@v6
 
       - name: Publish to PyPI (Trusted Publishing)
-        run: uv publish --trusted-publishing always
+        run: uv publish --trusted-publishing always dist/*
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # create the release and attach the files
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file release/notes.md

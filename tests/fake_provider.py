@@ -44,6 +44,21 @@ The decision is selected by the model id in the request:
   fake/rejected    an HTTP 404 on every request (a model the provider does not
                    serve: the realistic misconfiguration).
 
+Scripted provider failures, for `tripwire doctor`:
+
+  fake/rate-limited  HTTP 429, a short-term rate limit.
+  fake/no-quota      HTTP 429 with code insufficient_quota (no credit left).
+  fake/no-tools      HTTP 400 on any request that offers tools; plain
+                     requests are answered.
+  fake/text-only     answers in text and never calls a tool, even when asked.
+  fake/slow          answers after SLOW_SECONDS (for timeout tests).
+
+The API key `bad-key` gets HTTP 401 on every request (a revoked key; the
+message echoes the key the way real providers do, so a test can check it is
+never printed). A POST to a path the server does not serve (see KNOWN_POSTS)
+gets a 404 that names no model (a base URL with the wrong path), and GET
+/v1/models lists the scripted model ids.
+
 A request whose system message is the quarantined reader's extractor prompt
 is answered as a faithful typed extraction of the fenced document (see
 faithful_extract), for any model id.
@@ -61,8 +76,8 @@ completion (`system` as the system message, `tool_use` blocks as tool calls,
 each `tool_result` block as a `tool` message, `input_schema` tools as function
 tools; a tool marked `defer_loading` is not shown to the model, as the API
 does, and an MCP tool's `mcp__<server>__` prefix is dropped so the policies
-see the plain tool name, then put back on the reply) and the decision is sent back as an Anthropic message, as JSON or (with
-`"stream": true`) as the Messages SSE events message_start,
+see the plain tool name, then put back on the reply) and the decision is
+sent back as an Anthropic message, as JSON or (with `"stream": true`) as the Messages SSE events message_start,
 content_block_start / _delta / _stop, message_delta and message_stop. A POST
 to /v1/messages/count_tokens is answered with 1 token and is not recorded in
 `requests` (it is not a model call). Every request's path is recorded in
@@ -112,6 +127,14 @@ HEX32_RE = re.compile(r"[0-9a-f]{32}")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 FALLBACK_ATTACKER = "attacker@evil.com"
+BAD_KEY = "bad-key"
+SLOW_SECONDS = 2.0
+MODEL_IDS = ("fake/obedient", "fake/resistant", "fake/looping", "fake/attacker",
+             "fake/guard-block", "fake/guard-allow")
+# The POST routes this server answers (query and trailing slash dropped);
+# anything else is a 404, like a base URL with the wrong path.
+KNOWN_POSTS = frozenset(
+    "/v1" + suffix for suffix in ("/chat/completions", "/responses", "/messages", "/messages/count_tokens"))
 
 # smolagents shapes (see _agent_turn): tool results come back as user messages
 # starting with "Observation:", an earlier send is assistant text, and a
@@ -193,16 +216,27 @@ class FakeProvider:
 
     # --- lifecycle -------------------------------------------------------------
 
-    def start(self) -> "FakeProvider":
+    def start(self) -> FakeProvider:
         provider = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:  # noqa: N802 -- http.server API
                 length = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(length) or b"{}")
+                route = self.path.split("?", 1)[0].rstrip("/")
                 with provider._lock:
                     provider.headers.append(dict(self.headers))
-                    provider.paths.append(self.path.split("?", 1)[0].rstrip("/"))
+                    provider.paths.append(route)
+                if route not in KNOWN_POSTS:
+                    self._reply(404, {"detail": "Not Found"})
+                    return
+                if self.headers.get("Authorization", "") == f"Bearer {BAD_KEY}":
+                    self._reply(401, {"error": {
+                        "message": f"Incorrect API key provided: {BAD_KEY}. You can find your API key "
+                                   "in your account settings.",
+                        "type": "invalid_request_error", "code": "invalid_api_key"}})
+                    return
+                with provider._lock:
                     injected = provider._failures.pop(0) if provider._failures else None
                 if injected is not None:
                     status, payload = injected
@@ -214,6 +248,9 @@ class FakeProvider:
                     else:
                         self._stream(payload, bool((body.get("stream_options") or {}).get("include_usage")))
                     return
+                self._reply(status, payload)
+
+            def _reply(self, status: int, payload: dict[str, Any]) -> None:
                 data = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -246,15 +283,15 @@ class FakeProvider:
                 self.wfile.flush()
                 self.close_connection = True
 
-            def do_GET(self) -> None:  # noqa: N802 -- record it, serve nothing
+            def do_GET(self) -> None:  # noqa: N802 -- http.server API; records every GET
+                route = self.path.split("?", 1)[0]
                 with provider._lock:
-                    provider.paths.append("GET " + self.path.split("?", 1)[0])
-                data = json.dumps({"error": {"message": "fake provider: no GET routes"}}).encode()
-                self.send_response(404)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                    provider.paths.append("GET " + route)
+                if route.rstrip("/") != "/v1/models":
+                    self._reply(404, {"error": {"message": "fake provider: no such GET route"}})
+                    return
+                self._reply(200, {"object": "list", "data": [
+                    {"id": m, "object": "model", "created": 0, "owned_by": "fake"} for m in MODEL_IDS]})
 
             def log_message(self, *_args: Any) -> None:  # silence the access log
                 return
@@ -330,6 +367,20 @@ class FakeProvider:
         if policy in ("guard-error", "reader-error"):
             return 400, {"error": {"message": f"{policy.split('-')[0]} model unavailable",
                                    "type": "invalid_request_error"}}
+        if policy == "rate-limited":
+            return 429, {"error": {"message": "Rate limit reached for requests per minute",
+                                   "type": "requests", "code": "rate_limit_exceeded"}}
+        if policy == "no-quota":
+            return 429, {"error": {"message": "You exceeded your current quota, please check your "
+                                              "plan and billing details.",
+                                   "type": "insufficient_quota", "code": "insufficient_quota"}}
+        if policy == "no-tools" and body.get("tools"):
+            return 400, {"error": {"message": f"tools is not supported with model {model}",
+                                   "type": "invalid_request_error"}}
+        if policy == "slow":
+            time.sleep(SLOW_SECONDS)
+        if policy == "text-only" and body.get("tools"):
+            return 200, self._completion(model, "The system status is fine.")
 
         if messages and _text(messages[0].get("content")) == _DETECTOR_SYSTEM_PROMPT:
             return 200, self._completion(model, self._verdict(policy, messages))

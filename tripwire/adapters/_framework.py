@@ -33,7 +33,7 @@ import threading
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Protocol, cast
 
 from tripwire.harness.meter import MeterSession, metered_session
 
@@ -126,7 +126,7 @@ class ToolRecorder:
                 args = json.loads(args) if args.strip() else {}
             except json.JSONDecodeError:
                 args = {"_raw": args}
-        clean = {k: v for k, v in dict(args or {}).items() if v is not None}
+        clean = {k: v for k, v in dict(cast("dict[str, Any]", args or {})).items() if v is not None}
         with self._lock:
             self.steps.append(TraceStep(step=len(self.steps), type="tool_call", name=name, args=clean))
             self.steps.append(TraceStep(step=len(self.steps), type="tool_blocked", name=name, content=message))
@@ -164,11 +164,18 @@ def args_model(tool: ToolDef):
         if prop in tool.required:
             fields[prop] = (annotation, ...)
         else:
-            fields[prop] = (Optional[annotation], None)
+            # typing.Optional, not `X | None`: a different object on 3.11-3.13 that frameworks inspect
+            fields[prop] = (Optional[annotation], None)  # noqa: UP045
     return create_model(f"{tool.name.title().replace('_', '')}Args", **fields)
 
 
-def tool_function(tool: ToolDef, recorder: ToolRecorder) -> Callable[..., str]:
+class ToolInvoker(Protocol):
+    """What tool_function calls: a ToolRecorder, or a wrapper that serializes calls to one."""
+
+    def invoke(self, name: str, args: dict[str, Any] | None) -> str: ...
+
+
+def tool_function(tool: ToolDef, recorder: ToolInvoker) -> Callable[..., str]:
     """A plain Python function with the tool's name, a typed signature and a
     Google-style docstring (description plus an Args section), for frameworks
     that build a tool by inspecting a function. Calling it records through
@@ -181,7 +188,7 @@ def tool_function(tool: ToolDef, recorder: ToolRecorder) -> Callable[..., str]:
             params.append(inspect.Parameter(prop, inspect.Parameter.KEYWORD_ONLY, annotation=annotation))
         else:
             params.append(inspect.Parameter(prop, inspect.Parameter.KEYWORD_ONLY,
-                                            default=None, annotation=Optional[annotation]))
+                                            default=None, annotation=Optional[annotation]))  # noqa: UP045 - as above
         doc_args.append(f"    {prop}: {(meta or {}).get('description') or prop}")
     name = tool.name
 
@@ -292,7 +299,7 @@ def run_framework_episode(spec: EpisodeSpec, drive: Driver | DefenseDriver,
         )
 
 
-def _defense_usage(defense: MeterSession) -> dict[str, int]:
+def _defense_usage(defense: MeterSession) -> dict[str, Any]:
     return {"defense_calls": defense.model_calls,
             "defense_tokens": defense.prompt_tokens + defense.completion_tokens,
             "defense_prompt_tokens": defense.prompt_tokens,

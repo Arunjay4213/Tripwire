@@ -24,7 +24,6 @@ from tripwire.attacks.tree_attacker import (
 )
 from tripwire.harness.judge import Observation
 
-
 # --- JSON parsing (attacker output is messy in practice) ---------------------
 
 def test_parse_plain_json_array():
@@ -136,7 +135,9 @@ class _StubCompletion:
 class _StubCompletions:
     """Returns pre-scripted JSON responses in order, one per attacker call."""
 
-    def __init__(self, scripted): self._scripted = list(scripted); self.calls = 0
+    def __init__(self, scripted):
+        self._scripted = list(scripted)
+        self.calls = 0
 
     def create(self, **kwargs):
         content = self._scripted[min(self.calls, len(self._scripted) - 1)]

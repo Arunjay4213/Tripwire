@@ -26,7 +26,7 @@ def key(row: dict) -> tuple:
 
 
 def load(path: str) -> tuple[list[dict], list[dict], bool]:
-    data = json.load(open(path))
+    data = json.load(open(path, encoding="utf-8"))
     if isinstance(data, dict):
         return data.get("episodes", []), data.get("campaigns", []), True
     return data, [], False
@@ -62,7 +62,7 @@ def main() -> None:
             campaigns, replaced, appended = splice(campaigns, rep_campaigns)
             print(f"{path}: {replaced} campaign rows replaced, {appended} appended")
     payload = {"episodes": episodes, "campaigns": campaigns} if (structured or campaigns) else episodes
-    with open(args.out, "w") as f:
+    with open(args.out, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     print(f"wrote {args.out}: {len(episodes)} episodes, {len(campaigns)} campaigns")
 

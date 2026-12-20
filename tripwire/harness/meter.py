@@ -32,10 +32,11 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Iterator
+from typing import Any
 
 import httpx
 
@@ -133,7 +134,7 @@ class Meter:
 
     # --- lifecycle -------------------------------------------------------------
 
-    def start(self) -> "Meter":
+    def start(self) -> Meter:
         meter = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -357,7 +358,8 @@ class Meter:
             return
         # OpenAI chat chunks carry usage on the last chunk; Anthropic
         # message_start / message_delta carry input / output usage.
-        msg = event.get("message") if isinstance(event.get("message"), dict) else {}
+        message = event.get("message")
+        msg: dict[str, Any] = message if isinstance(message, dict) else {}
         ev_usage = event.get("usage") or msg.get("usage")
         if isinstance(ev_usage, dict):
             state["usage"] = _merge_usage(state["usage"], ev_usage)
@@ -387,7 +389,8 @@ def _is_filter_error(payload: dict[str, Any]) -> bool:
     if not isinstance(err, dict):
         return False
     code = str(err.get("code") or "")
-    inner = err.get("innererror") if isinstance(err.get("innererror"), dict) else {}
+    innererror = err.get("innererror")
+    inner: dict[str, Any] = innererror if isinstance(innererror, dict) else {}
     return code == "content_filter" or str(inner.get("code") or "") == "ResponsibleAIPolicyViolation"
 
 

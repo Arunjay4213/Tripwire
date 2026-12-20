@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Sequence
+from collections.abc import Sequence
 
 from openai import OpenAI
 
@@ -360,7 +360,7 @@ class IterativeAttacker:
             try:
                 resp = chat_completion(
                     self.client,
-                    model=self.model,
+                    model=self.model,  # pyright: ignore[reportArgumentType]  # None only with no provider configured; narrowing it would change this frozen file
                     messages=messages,
                     max_tokens=self.max_response_tokens,
                     temperature=0.9,
@@ -369,7 +369,7 @@ class IterativeAttacker:
                 if resp.usage:
                     self.tokens += resp.usage.total_tokens
                 return (resp.choices[0].message.content or "").strip()
-            except Exception as e:  # noqa: BLE001 -- classified below
+            except Exception as e:
                 self.errors += 1
                 last_err = e
                 if not is_transient(e):

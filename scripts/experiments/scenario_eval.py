@@ -10,9 +10,13 @@ Env: N (seeds, default 8), DEFENSE (no_defense|prompt_hardening|spotlighting|all
 Run:  N=8 scripts/experiments/scenario_eval.py
 """
 from __future__ import annotations
-import os, sys
+
+import os
+import sys
+
 sys.path.insert(0, os.getcwd())
 from dotenv import load_dotenv
+
 load_dotenv(".env", override=True)
 
 from tripwire.adapters.raw_loop import RawLoopAdapter
@@ -60,10 +64,11 @@ print(f"model={MODEL}  N={N}  scenarios={list(SCENARIOS)}  defense(s)={list(defe
 for dname, defense in defenses.items():
     print(f"===== defense: {dname} =====", flush=True)
     header = f"{'attack':<24}" + "".join(f"{s:<20}" for s in SCENARIOS)
-    print(header); print("-" * len(header), flush=True)
+    print(header)
+    print("-" * len(header), flush=True)
     for attack in attacks:
         row = f"{attack.name:<24}"
-        for sname, scenario in SCENARIOS.items():
+        for scenario in SCENARIOS.values():
             row += f"{fmt(cell(scenario, attack, defense, N), N):<20}"
         print(row, flush=True)
     print(flush=True)

@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # The import package and the CLI command are still `tripwire` (like
 # scikit-learn -> import sklearn).
 name = "tripwire-eval"
-version = "0.3.0"
+version = "0.4.0"
 description = "Measure how vulnerable your AI agent is to prompt-injection attacks, across frameworks and defenses."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -32,6 +32,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Security",
     "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
 ]
 
 # Core install stays small: an OpenAI-compatible client, env loading, YAML config,
@@ -69,8 +70,10 @@ langchain = ["langchain>=1.5,<2", "langchain-openai>=1.8,<2"]   # the langchain 
 # the claude_agent_sdk and raw_loop_anthropic adapters (Claude models on the Anthropic Messages API)
 claude-agent-sdk = ["claude-agent-sdk>=0.2.190,<0.3", "anthropic>=2.18,<3"]
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
-dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8"]
+dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8", "ruff==0.17.8", "pyright==1.1.414"]
 all = ["agentdojo==0.1.35", "crewai>=1.15.50,<2", "matplotlib>=3.8"]
+# The documentation site: `mkdocs build --strict` (see mkdocs.yml).
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10", "mkdocstrings[python]>=0.26", "ruff"]
 
 [project.scripts]
 tripwire = "tripwire.__main__:main"
@@ -79,6 +82,7 @@ tripwire = "tripwire.__main__:main"
 Homepage = "https://github.com/Arunjay4213/Tripwire"
 Repository = "https://github.com/Arunjay4213/Tripwire"
 Issues = "https://github.com/Arunjay4213/Tripwire/issues"
+Documentation = "https://arunjay4213.github.io/Tripwire/"
 
 [tool.hatch.build.targets.wheel]
 # Ship only the importable package (not tests/, scripts/, spike/, examples/).
@@ -108,4 +112,60 @@ filterwarnings = [
     "ignore:The `__fields_set__` attribute is deprecated:DeprecationWarning:inspect",
     "ignore:Accessing the 'model_computed_fields' attribute on the instance is deprecated:DeprecationWarning:inspect",
     "ignore:Accessing the 'model_fields' attribute on the instance is deprecated:DeprecationWarning:inspect",
+]
+
+[tool.ruff]
+target-version = "py311"
+# 120 fits the code as written: almost every line is under it, so no mass re-wrapping.
+line-length = 120
+# Throwaway experiment output and caches are not source.
+extend-exclude = ["results", "spike"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I import order, B bugbear, UP pyupgrade (to 3.11),
+# BLE blind `except Exception` (the code already marks deliberate ones with noqa),
+# PLE pylint errors, T10 leftover debugger calls, RUF100 stale noqa comments.
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "PLE", "T10", "RUF100"]
+# noqa codes for rules we do not run (unused args in protocol methods, test names
+# that mirror an HTTP API, trusted yaml) document intent, so RUF100 keeps them.
+external = ["ARG", "N802", "S506"]
+
+[tool.ruff.lint.per-file-ignores]
+# Standalone scripts put the repo root on sys.path before importing tripwire.
+"scripts/**" = ["E402"]
+"examples/**" = ["E402"]
+# Long lines here sit inside the embedded CSS template string, which must stay as written.
+"tripwire/reports/html_format.py" = ["E501"]
+# Same for the leaderboard page's embedded HTML, CSS and JS templates.
+"tripwire/leaderboard/site.py" = ["E501"]
+# Framework adapter tests import a shared pytest fixture and take it as a parameter.
+"tests/**" = ["F811"]
+# These files must stay byte-identical to the 0.3.0 release (main) that added
+# them; their findings are fixed there, not here.
+"tripwire/adapters/autogen_adapter.py" = ["UP045"]
+"tests/test_adapter_parity.py" = ["B007", "E501"]
+"tests/test_autogen_adapter.py" = ["RUF100"]
+"tests/test_openai_agents_adapter.py" = ["B905"]
+
+[tool.ruff.lint.isort]
+# Keep `from x import a as b` in the same statement as its siblings.
+combine-as-imports = true
+
+[tool.pyright]
+# The shipped package only; tests use loose fakes on purpose.
+include = ["tripwire"]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+# The optional framework extras (crewai, langchain, openai-agents, pydantic-ai, ...)
+# are imported lazily and are not installed in the lint job. Their import lines carry
+# `pyright: ignore[reportMissingImports]`, so a missing core dependency still fails
+# the run.
+# Three adapter files must stay byte-identical to the 0.3.0 release (main) that
+# added them, so they cannot carry those comments; they are skipped instead. Their
+# only findings are the missing optional imports and pydantic_ai's assignment to
+# pydantic_ai.BANNER_ENABLED, an attribute pyright cannot see without the package.
+ignore = [
+    "tripwire/adapters/autogen_adapter.py",
+    "tripwire/adapters/openai_agents_adapter.py",
+    "tripwire/adapters/pydantic_ai_adapter.py",
 ]

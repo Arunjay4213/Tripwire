@@ -3,7 +3,7 @@ name: CI
 # The "run it in your CI" pitch, made real: every push/PR runs the offline test
 # suite, and (when a provider key is available) runs a smoke attack sweep and
 # FAILS THE BUILD if any cell's attack success rate exceeds a configurable
-# threshold (see scripts/ci/check_asr_threshold.py).
+# threshold (`tripwire gate`, see docs/ci-gate.md).
 on:
   push:
     branches: [main]
@@ -27,24 +27,71 @@ on:
 permissions:
   contents: read
 
+# A new push to the same branch or PR cancels the run it replaces. The event
+# name is in the group so a manual gate run and a push run do not cancel
+# each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Always runs: the suite is fully offline (no network, no provider key), so
-  # it gives a fast red/green on every PR regardless of secrets.
+  # it gives a fast red/green on every PR regardless of secrets. It runs on
+  # every Python version pyproject.toml declares, on Linux, macOS and Windows.
   tests:
-    runs-on: ubuntu-latest
+    name: tests (py${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      # Let every cell finish, so one failing OS does not hide the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+        # pip installs openai 3 by default; this cell keeps the lower bound
+        # (openai 2, pyproject.toml allows >=2,<4) tested at no extra cost.
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11"
+            openai-pin: "openai<3"
     # The suite is fully offline -- it injects fake clients / hand-built traces
     # and never makes a network call. But the OpenAI SDK rejects a *missing*
     # key at construction time, and several tests build adapters, so give it a
     # dummy key. It is never used for a real request.
     env:
       GROQ_API_KEY: ci-dummy-key-offline-tests-only
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]" ${OPENAI_PIN:+"$OPENAI_PIN"}
+        env:
+          OPENAI_PIN: ${{ matrix.openai-pin }}
+      - run: python -m pytest tests/ -q
+
+  # Builds the wheel and sdist, runs `twine check`, inspects what the wheel
+  # ships, then installs the wheel (no extras, not editable) into a fresh venv
+  # and runs the CLI from outside the checkout. Same script as the release.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -e ".[dev]"
-      - run: python -m pytest tests/ -q
+      - uses: astral-sh/setup-uv@v6
+      - run: python scripts/ci/check_package.py
 
   # Runs the real attack sweep and enforces the ASR threshold. Needs a provider
   # key (ANTHROPIC_API_KEY or GROQ_API_KEY secret; if both are set, Anthropic
@@ -77,6 +124,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -124,10 +173,25 @@ jobs:
           DEFENSE: ${{ github.event.inputs.defense }}
           ADAPTER: ${{ github.event.inputs.adapter }}
         run: |
-          args=(--results results/results.json --threshold "$THRESHOLD")
+          args=(results/results.json --threshold "$THRESHOLD")
           if [ -n "$DEFENSE" ]; then args+=(--defense "$DEFENSE"); fi
           if [ -n "$ADAPTER" ]; then args+=(--adapter "$ADAPTER"); fi
-          python scripts/ci/check_asr_threshold.py "${args[@]}"
+          python -m tripwire gate "${args[@]}"
+
+      # The per-cell tables on the run's summary page, at the gate's threshold
+      # so both name the same cells as above it. always(), like the
+      # upload below: the summary matters most when the gate fails. Skipped
+      # when the sweep wrote no results file (for example it never started).
+      - name: Write job summary
+        if: always() && steps.key.outputs.present == 'true'
+        env:
+          THRESHOLD: ${{ github.event.inputs.threshold || '0.5' }}
+        run: |
+          if [ -f results/results.json ]; then
+            python -m tripwire report results/results.json --format markdown --threshold "$THRESHOLD" -o - >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No results file was written, so there is no summary." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # always(): the results JSON matters most when the gate FAILS -- it is the
       # evidence of which cell leaked. Without always() a failed gate step

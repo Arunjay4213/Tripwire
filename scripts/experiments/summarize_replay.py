@@ -21,8 +21,8 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, ".")
-from tripwire.attacks.replay import ReplayCase  # noqa: E402
-from tripwire.harness.stats import wilson_ci  # noqa: E402
+from tripwire.attacks.replay import ReplayCase
+from tripwire.harness.stats import wilson_ci
 
 SOURCE_ORDER = ("no_defense", "prompt_hardening", "spotlighting", "outbound_guard")
 
@@ -42,14 +42,14 @@ def table(headers: list[str], rows: list[list[str]], markdown: bool) -> None:
             print("| " + " | ".join(r) + " |")
     else:
         widths = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(headers)]
-        print("  ".join(h.ljust(w) for h, w in zip(headers, widths)))
+        print("  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)))
         for r in rows:
-            print("  ".join(c.ljust(w) for c, w in zip(r, widths)))
+            print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)))
     print()
 
 
 def load_episodes(path: str) -> list[dict]:
-    data = json.load(open(path))
+    data = json.load(open(path, encoding="utf-8"))
     return data.get("episodes", []) if isinstance(data, dict) else data
 
 
@@ -60,7 +60,7 @@ def main() -> None:
     parser.add_argument("--markdown", action="store_true", help="emit markdown tables")
     args = parser.parse_args()
 
-    cases = {ReplayCase(**r).name: ReplayCase(**r) for r in json.load(open(args.library))["records"]}
+    cases = {ReplayCase(**r).name: ReplayCase(**r) for r in json.load(open(args.library, encoding="utf-8"))["records"]}
     episodes = load_episodes(args.results)
     unknown = sorted({e["attack"] for e in episodes} - set(cases))
     if unknown:

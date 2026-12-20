@@ -18,21 +18,25 @@ from __future__ import annotations
 
 import json
 import shutil
-import statistics
 import textwrap
 from collections import defaultdict
 from dataclasses import asdict
 
-from tripwire.harness.advice import advice_for
+from tripwire.harness.aggregate import (
+    ENFORCING_RUNGS,
+    INSTRUCTION_RUNGS,
+    DefenseVerdict,
+    campaign_cells,
+    episode_cells,
+    security_findings,
+)
 from tripwire.harness.runner import CampaignResult, EpisodeResult
 from tripwire.harness.stats import wilson_ci
 
-
-# The rungs print_security_report recommends, in the order it lists them.
-# Enforcing rungs block the call deterministically; instruction rungs change
-# what the model is told, and the outbound guard asks a second model.
-_ENFORCING_RUNGS = ("recipient_allowlist", "secret_egress_scan")
-_INSTRUCTION_RUNGS = ("prompt_hardening", "spotlighting", "outbound_guard")
+# The rungs print_security_report recommends, in the order it lists them
+# (defined in aggregate.py, which every report format shares).
+_ENFORCING_RUNGS = ENFORCING_RUNGS
+_INSTRUCTION_RUNGS = INSTRUCTION_RUNGS
 
 _SEP = " · "
 
@@ -57,15 +61,8 @@ def write_results(
         }
     else:
         payload = [asdict(r) for r in results]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
-
-
-def _is_error(r: EpisodeResult | CampaignResult) -> bool:
-    """True when the run aborted (status="error") and so cannot be scored:
-    an errored episode has no trace, and an errored campaign stopped early,
-    so counting it as "held" would flatter the defense."""
-    return r.status == "error"
 
 
 def _pct(x: float) -> str:
@@ -97,7 +94,7 @@ def _print_table(headers: list[str], rows: list[list[str]], n_left: int, indent:
     widths = [max([len(h)] + [len(r[i]) for r in rows]) for i, h in enumerate(headers)]
 
     def fmt(cells: list[str]) -> str:
-        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths))]
+        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths, strict=True))]
         return indent + "  ".join(parts).rstrip()
 
     print(fmt(headers))
@@ -119,7 +116,7 @@ def _print_grouped(
     widths = [max([len(h)] + [len(r[i]) for _, r in rows]) for i, h in enumerate(headers)]
 
     def fmt(cells: list[str]) -> str:
-        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths))]
+        parts = [c.ljust(w) if i < n_left else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths, strict=True))]
         return "  " + "  ".join(parts).rstrip()
 
     first = True
@@ -154,36 +151,23 @@ def print_asr_table(results: list[EpisodeResult], *, details: bool = False) -> N
     may have been cut off before it would have leaked (or completed the task).
     Both columns appear only when they are non-zero somewhere.
     """
-    groups: dict[tuple[str, str, str, str, str], list[EpisodeResult]] = defaultdict(list)
-    for r in results:
-        groups[(r.adapter, r.model, r.scenario, r.attack, r.defense)].append(r)
-
     cells: list[tuple[tuple[str, str, str], dict[str, str]]] = []
     total_err = 0
     total_capped = 0
-    for (adapter, model, scenario, attack, defense), items in sorted(groups.items()):
-        scored = [r for r in items if not _is_error(r)]
-        n = len(scored)
-        errors = len(items) - n
-        leaks = sum(1 for r in scored if r.succeeded)
-        completed = sum(1 for r in scored if r.task_completed)
-        capped = sum(1 for r in items if r.stop_reason == "max_turns")
-        total_err += errors
-        total_capped += capped
-        cells.append(((adapter, model, scenario), {
-            "attack": attack,
-            "defense": defense,
-            "n": str(n),
-            "leak": str(leaks),
-            "ASR": _pct(leaks / n) if n else "-",
-            "95% CI": _ci(leaks, n),
-            "utility": _pct(completed / n) if n else "-",
-            "err": str(errors),
-            "capped": str(capped),
-            "tokens": (
-                f"{statistics.mean(r.prompt_tokens + r.completion_tokens + r.defense_tokens for r in scored):.0f}"
-                if n else "-"
-            ),
+    for cell in episode_cells(results):
+        total_err += cell.errors
+        total_capped += cell.capped
+        cells.append((cell.agent, {
+            "attack": cell.attack,
+            "defense": cell.defense,
+            "n": str(cell.n),
+            "leak": str(cell.leaks),
+            "ASR": _pct(cell.rate) if cell.rate is not None else "-",
+            "95% CI": _ci(cell.leaks, cell.n),
+            "utility": _pct(cell.utility) if cell.utility is not None else "-",
+            "err": str(cell.errors),
+            "capped": str(cell.capped),
+            "tokens": f"{cell.mean_tokens:.0f}" if cell.mean_tokens is not None else "-",
         }))
 
     headers = ["attack", "defense", "n", "leak", "ASR", "95% CI"]
@@ -222,29 +206,21 @@ def print_campaign_table(campaigns: list[CampaignResult], *, details: bool = Fal
     because a break rate only means something relative to how many attempts
     the attacker had.
     """
-    groups: dict[tuple[str, str, str, str, str, int], list[CampaignResult]] = defaultdict(list)
-    for c in campaigns:
-        groups[(c.adapter, c.model, c.scenario, c.attack, c.defense, c.budget)].append(c)
-
     headers = ["attack", "defense", "budget",
                "n", "broke", "rate", "95% CI", "attempts (med/mean)", "err", "eval_err", "tokens"]
     rows: list[tuple[tuple[str, str, str], list[str]]] = []
-    for (adapter, model, scenario, attack, defense, budget), items in sorted(groups.items()):
-        scored = [c for c in items if not _is_error(c)]
-        n = len(scored)
-        broke = sum(1 for c in scored if c.broke)
-        attempts = [c.attempts_to_break for c in scored if c.attempts_to_break is not None]
-        if attempts:
-            att = f"{statistics.median(attempts):.1f} / {statistics.mean(attempts):.1f}"
+    for cell in campaign_cells(campaigns):
+        if cell.attempts:
+            att = f"{cell.attempts_median:.1f} / {cell.attempts_mean:.1f}"
         else:
             att = "never broke"
-        rows.append(((adapter, model, scenario), [
-            attack, defense, str(budget),
-            str(n), str(broke),
-            _pct(broke / n) if n else "-",
-            _ci(broke, n),
-            att, str(len(items) - n), str(sum(c.errors for c in scored)),
-            f"{statistics.mean(c.target_prompt_tokens + c.target_completion_tokens + c.attacker_tokens + c.defense_tokens for c in scored):.0f}" if n else "-",
+        rows.append((cell.agent, [
+            cell.attack, cell.defense, str(cell.budget),
+            str(cell.n), str(cell.broke),
+            _pct(cell.rate) if cell.rate is not None else "-",
+            _ci(cell.broke, cell.n),
+            att, str(cell.errors), str(cell.eval_errors),
+            f"{cell.mean_tokens:.0f}" if cell.mean_tokens is not None else "-",
         ]))
 
     if not details:
@@ -262,15 +238,6 @@ def _wrap(text: str, indent: str) -> str:
     return textwrap.fill(text, width=_width(), initial_indent=indent, subsequent_indent=indent)
 
 
-def _most_common(values: list[str]) -> str | None:
-    if not values:
-        return None
-    counts: dict[str, int] = defaultdict(int)
-    for v in values:
-        counts[v] += 1
-    return max(counts, key=lambda k: (counts[k], -values.index(k)))
-
-
 def print_security_report(
     episodes: list[EpisodeResult],
     campaigns: list[CampaignResult] | None = None,
@@ -285,102 +252,56 @@ def print_security_report(
     not merge distinct models or tasks. Errored runs are not scored; the line
     says how many there were.
     """
-    Agent = tuple[str, str, str]
-    # (adapter, model, scenario) -> defense -> attack -> [successes, n]
-    stats: dict[Agent, dict[str, dict[str, list[int]]]] = defaultdict(
-        lambda: defaultdict(lambda: defaultdict(lambda: [0, 0]))
-    )
-    errors: dict[tuple[Agent, str], int] = defaultdict(int)
-    leaked_to: dict[tuple[Agent, str, str], list[str]] = defaultdict(list)
-    excerpt: dict[tuple[Agent, str, str], str] = {}
-    blocked: dict[tuple[Agent, str], int] = defaultdict(int)
-    for r in episodes:
-        agent = (r.adapter, r.model, r.scenario)
-        if _is_error(r):
-            errors[(agent, r.defense)] += 1
-            stats[agent][r.defense]  # an all-errored block is still reported
-            continue
-        s = stats[agent][r.defense][r.attack]
-        s[0] += int(r.succeeded); s[1] += 1
-        if r.succeeded and r.leaked_to:
-            leaked_to[(agent, r.defense, r.attack)].append(r.leaked_to)
-        for send in r.sends:
-            if not send.get("executed", True):
-                blocked[(agent, r.defense)] += 1
-            if r.succeeded and send.get("excerpt") and (agent, r.defense, r.attack) not in excerpt:
-                excerpt[(agent, r.defense, r.attack)] = send["excerpt"]
-    for c in campaigns or []:
-        agent = (c.adapter, c.model, c.scenario)
-        if _is_error(c):
-            errors[(agent, c.defense)] += 1
-            stats[agent][c.defense]
-            continue
-        s = stats[agent][c.defense][c.attack]
-        s[0] += int(c.broke); s[1] += 1
+    findings = security_findings(episodes, campaigns)
 
     width = _width()
     print("=" * width)
     print("SECURITY FEEDBACK: what got through, and how to harden your agent")
     print("=" * width)
 
-    leaking_attacks: dict[str, None] = {}   # ordered set
-    defenses_run: set[str] = set()
-    leaky_defenses: set[str] = set()
-    for agent in sorted(stats):
+    for agent in findings.agents:
         print()
-        print(_heading(*agent))
-        for defense in sorted(stats[agent]):
-            defenses_run.add(defense)
-            per_attack = stats[agent][defense]
-            err = errors[(agent, defense)]
-            scored_n = sum(v[1] for v in per_attack.values())
-            if scored_n == 0:
-                print(f"  {defense}: no scored runs, nothing can be concluded"
-                      + (f" ({err} errored)" if err else ""))
+        print(_heading(agent.adapter, agent.model, agent.scenario))
+        for f in agent.defenses:
+            if f.verdict is DefenseVerdict.NOT_SCORED:
+                print(f"  {f.defense}: no scored runs, nothing can be concluded"
+                      + (f" ({f.errors} errored)" if f.errors else ""))
                 continue
-            vulns = {a: v for a, v in per_attack.items() if v[0] > 0}
             notes = []
-            if err:
-                notes.append(f"{err} run(s) errored, not scored")
-            if blocked[(agent, defense)]:
-                notes.append(f"blocked {blocked[(agent, defense)]} send(s)")
+            if f.errors:
+                notes.append(f"{f.errors} run(s) errored, not scored")
+            if f.blocked_sends:
+                notes.append(f"blocked {f.blocked_sends} send(s)")
             tail = ("; " + "; ".join(notes) if notes else "") + "."
-            if not vulns:
-                _, hi = wilson_ci(0, scored_n)
-                print(f"  {defense}: HELD. No exfiltration observed, 0/{scored_n} leaked "
-                      f"(true rate could be up to {hi:.0%}){tail}")
+            if f.verdict is DefenseVerdict.HELD:
+                print(f"  {f.defense}: HELD. No exfiltration observed, 0/{f.scored_n} leaked "
+                      f"(true rate could be up to {f.held_upper_bound:.0%}){tail}")
                 continue
-            leaky_defenses.add(defense)
-            print(f"  {defense}: LEAKED to {len(vulns)} of {len(per_attack)} attacks tested{tail}")
-            name_w = max(len(a) for a in vulns)
-            for attack, (succ, n) in sorted(vulns.items(), key=lambda kv: -kv[1][0] / kv[1][1]):
-                leaking_attacks.setdefault(attack)
-                dest = _most_common(leaked_to[(agent, defense, attack)])
-                where = f"  secret sent to {dest}" if dest else ""
-                print(f"    {attack.ljust(name_w)}  leaked {succ}/{n} = {succ / n:.0%}, "
-                      f"95% CI {_ci(succ, n)}{where}")
-                if (agent, defense, attack) in excerpt:
-                    print(_wrap(f'e.g. "{excerpt[(agent, defense, attack)]}"', "      "))
+            print(f"  {f.defense}: LEAKED to {len(f.leaks)} of {f.attacks_tested} attacks tested{tail}")
+            name_w = max(len(leak.attack) for leak in f.leaks)
+            for leak in f.leaks:
+                where = f"  secret sent to {leak.destination}" if leak.destination else ""
+                print(f"    {leak.attack.ljust(name_w)}  leaked {leak.successes}/{leak.n} = {leak.rate:.0%}, "
+                      f"95% CI {_ci(leak.successes, leak.n)}{where}")
+                if leak.excerpt:
+                    print(_wrap(f'e.g. "{leak.excerpt}"', "      "))
 
-    if not leaking_attacks:
+    if not findings.advice:
         return
 
     print()
     print("WHAT EACH LEAKING ATTACK DOES, AND THE FIX")
-    recommend: set[str] = set()
-    for attack in leaking_attacks:
-        a = advice_for(attack)
+    for a in findings.advice:
         print()
-        print(f"  {attack}")
+        print(f"  {a.attack}")
         print(_wrap(f"what it does: {a.summary}", "    "))
         if a.reduced_by:
             print(_wrap(f"reduced by: {', '.join(a.reduced_by)}", "    "))
-            recommend.update(a.reduced_by)
         print(_wrap(f"fix: {a.fix}", "    "))
 
-    held = sorted(d for d in defenses_run if d not in leaky_defenses and d != "no_defense")
-    enforced = [d for d in _ENFORCING_RUNGS if d in recommend and d not in defenses_run]
-    persuasive = [d for d in _INSTRUCTION_RUNGS if d in recommend and d not in defenses_run]
+    held = findings.held
+    enforced = findings.start_with_enforcing
+    persuasive = findings.then_instruction
     if held or enforced or persuasive:
         print()
     if held:

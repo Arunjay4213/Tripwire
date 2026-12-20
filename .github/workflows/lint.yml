@@ -1,0 +1,38 @@
+name: Lint
+
+# Runs ruff (lint only, no formatter) and pyright (basic mode) on pull requests
+# and pushes to main. Both versions are pinned in the `dev` extra of
+# pyproject.toml, so CI and a local `pip install -e ".[dev]"` run the same tools.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          # The oldest supported Python, the same version pyright checks against.
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # pyright needs the core dependencies installed to resolve imports; the
+      # optional framework extras stay uninstalled (see [tool.pyright]).
+      - run: pip install -e ".[dev]"
+      - name: ruff
+        run: ruff check --output-format=github .
+      - name: pyright
+        run: pyright

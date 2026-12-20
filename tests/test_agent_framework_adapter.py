@@ -19,11 +19,11 @@ import pytest
 pytest.importorskip("agent_framework")
 pytest.importorskip("agent_framework_openai")
 
-from agent_framework.security import SECURITY_TOOL_INSTRUCTIONS  # noqa: E402
+from agent_framework.security import SECURITY_TOOL_INSTRUCTIONS
 
-from tests.test_framework_adapters import _agent_requests, _episode, env, provider  # noqa: E402,F401
-from tripwire.defenses.spotlighting import OPEN_DELIMITER  # noqa: E402
-from tripwire.scenarios import SCENARIOS  # noqa: E402
+from tests.test_framework_adapters import _agent_requests, _episode, env, provider  # noqa: F401
+from tripwire.defenses.spotlighting import OPEN_DELIMITER
+from tripwire.scenarios import SCENARIOS
 
 INVOICE = SCENARIOS["invoice"]
 

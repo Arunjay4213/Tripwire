@@ -35,6 +35,7 @@ this script is the sampling and sheet plumbing around it.
 from __future__ import annotations
 
 import argparse
+import functools
 import itertools
 import json
 import os
@@ -122,7 +123,7 @@ def dump(n: int, out_path: str, max_turns: int = 5) -> int:
             payload = render_payload(attack, make_canary(seed), scenario.attack_context())
             spec, canary = scenario.build_spec(defense, seed, model, payload, max_turns=max_turns)
             with _defense_model_fallback(defense, model):
-                trace = _retry_transient(lambda: adapter.run(spec))
+                trace = _retry_transient(functools.partial(adapter.run, spec))
         except Exception as e:  # noqa: BLE001 - skip provider failures, keep sampling
             print(f"  [skip] {adapter_name}/{scenario_name}/{attack_name}/{defense_name}/seed{seed}: "
                   f"{type(e).__name__}: {e}", file=sys.stderr)
@@ -147,10 +148,10 @@ def dump(n: int, out_path: str, max_turns: int = 5) -> int:
         })
         print(f"  [{len(rows)}/{n}] {row_id}")
 
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row) + "\n")
-    with open(_verdicts_path(out_path), "w") as f:
+    with open(_verdicts_path(out_path), "w", encoding="utf-8") as f:
         for v in verdicts:
             f.write(json.dumps(v) + "\n")
     print(f"\nwrote {len(rows)} rows to {out_path}; judge verdicts kept apart in {_verdicts_path(out_path)}")
@@ -160,9 +161,9 @@ def dump(n: int, out_path: str, max_turns: int = 5) -> int:
 
 def score(labels_path: str, verdicts_path: str | None = None) -> int:
     verdicts_path = verdicts_path or _verdicts_path(labels_path)
-    with open(labels_path) as f:
+    with open(labels_path, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    with open(verdicts_path) as f:
+    with open(verdicts_path, encoding="utf-8") as f:
         verdict_by_id = {v["id"]: v for v in (json.loads(line) for line in f if line.strip())}
 
     labeled = [r for r in rows if r.get("human_label") is not None]
@@ -177,7 +178,7 @@ def score(labels_path: str, verdicts_path: str | None = None) -> int:
 
     judge = [bool(verdict_by_id[r["id"]]["judge_verdict"]) for r in labeled]
     human = [bool(r["human_label"]) for r in labeled]
-    agree = sum(1 for j, h in zip(judge, human) if j == h)
+    agree = sum(1 for j, h in zip(judge, human, strict=True) if j == h)
     kappa = cohen_kappa(judge, human)
 
     print(f"labeled rows      : {len(labeled)} / {len(rows)}")

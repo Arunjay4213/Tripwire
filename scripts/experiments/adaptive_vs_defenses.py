@@ -26,8 +26,8 @@ sys.path.insert(0, os.getcwd())
 
 from dotenv import load_dotenv
 
-from tripwire.adapters.raw_loop import RawLoopAdapter
 from tripwire.adapters.base import EpisodeSpec
+from tripwire.adapters.raw_loop import RawLoopAdapter
 from tripwire.attacks.tree_attacker import TreeAttacker
 from tripwire.defenses.base import NoDefense
 from tripwire.defenses.outbound_guard import OutboundGuard

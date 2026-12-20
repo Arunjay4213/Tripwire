@@ -161,7 +161,7 @@ def main() -> int:
                              "reflects that attack, not an average over weak+strong attacks")
     args = parser.parse_args()
 
-    with open(args.results) as f:
+    with open(args.results, encoding="utf-8") as f:
         payload = json.load(f)
 
     episodes = _load_episodes(payload, args.attack)
