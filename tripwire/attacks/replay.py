@@ -187,18 +187,14 @@ def run_replay_sweep(
     # scenarios), and a sweep per payload would have only adapters x defenses
     # cells to run in parallel, which is fewer than the configured concurrency.
     # limits.max_tokens_per_run applies to the whole replay, so each sweep gets
-    # what is left of the cap.
+    # what is left of the cap. A sweep with nothing left still runs: it starts
+    # no new cell (and says how many it left out), but it returns the cells a
+    # checkpoint already holds, so a resume never drops saved results.
     groups = _by_scenario(cases)
     spent = 0
-    for index, group in enumerate(groups):
+    for group in groups:
         scenario = group[0].target_scenario()
-        remaining = None if max_tokens is None else max_tokens - spent
-        if remaining is not None and remaining <= 0:
-            import sys
-            left = sum(len(g) for g in groups[index:])
-            print(f"[replay] token cap reached: {left} of {len(cases)} payloads were NOT replayed.",
-                  file=sys.stderr)
-            break
+        remaining = None if max_tokens is None else max(0, max_tokens - spent)
         results, _ = run_sweep(adapters, models, group, seeds, defenses=defenses,
                               scenarios=[scenario], max_turns=max_turns,
                               concurrency=concurrency, max_tokens=remaining,

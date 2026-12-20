@@ -179,7 +179,7 @@ If you write the key, it must be a mapping.
 
 Options for the `outbound_guard` defense.
 They have no effect (and print a warning) when `outbound_guard` is not in `defenses`.
-A stack that contains `outbound_guard` uses them too, but the warning only checks for the plain name, so it is also printed in that case.
+A stack that contains `outbound_guard` uses them too, and does not print the warning.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

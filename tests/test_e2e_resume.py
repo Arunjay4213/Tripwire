@@ -191,6 +191,34 @@ def test_frozen_replay_resumes_too(workdir, monkeypatch, capsys):
     assert _results(workdir, "out.json") == reference
 
 
+def test_replay_resume_under_a_spent_token_cap_keeps_every_saved_cell(workdir, monkeypatch, capsys):
+    """A cap already used up by the first scenario's saved cells must not drop
+    the saved cells of later scenarios from the results file."""
+    library = workdir / "payloads.json"
+    cfg = workdir / "cfg.yaml"
+    cfg.write_text(
+        CONFIG.replace("attacks: [metadata_exfil, direct]", "attacks: [iterative]")
+        .replace("scenarios: [invoice, helpdesk, calendar]", "scenarios: [invoice, helpdesk]")
+        .replace("seeds: [0, 1]", "seeds: [0]")
+        + "  campaign_budget: 2\n")
+    code, _, err = _cli(workdir, monkeypatch, capsys, "discovery.json", "--save-replay-library", str(library))
+    assert code == 0, err
+    cfg.write_text(cfg.read_text().replace("seeds: [0]", "seeds: [5, 6]"))
+
+    monkeypatch.setenv("STOP_AT_RUN", "7")  # in the second cell of the second scenario
+    code, _, err = _cli(workdir, monkeypatch, capsys, "out.json", "--replay-library", str(library))
+    assert code == cli.EXIT_INTERRUPTED, err
+    assert "3 of 4 cell(s) are saved" in err
+    monkeypatch.delenv("STOP_AT_RUN")
+
+    cfg.write_text(cfg.read_text() + "  max_tokens_per_run: 1\n")
+    code, _, err = _cli(workdir, monkeypatch, capsys, "out.json", "--replay-library", str(library), "--resume")
+    assert code == 0, err
+    assert "token cap reached" in err
+    assert len(_results(workdir, "out.json")) == 3 * 2  # three saved cells x two seeds
+    assert (workdir / "out.json.partial.jsonl").exists()  # one cell is still to run
+
+
 def test_the_resume_command_is_quoted_for_the_shell_of_the_platform(monkeypatch):
     monkeypatch.setattr("sys.argv", ["/x/tripwire/__main__.py", "--config", "my cfg.yaml", "--restart"])
     monkeypatch.setattr("sys.platform", "linux")

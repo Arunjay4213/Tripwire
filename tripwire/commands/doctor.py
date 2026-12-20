@@ -469,9 +469,16 @@ class ModelOutcome:
 _PROVIDER_WIDE = (ProviderFailure.NETWORK, ProviderFailure.ENDPOINT_NOT_FOUND, ProviderFailure.QUOTA)
 
 
+def _drives_the_agent(role: str) -> bool:
+    """The target model (from the config, or the env default) works through
+    tool calls. The attacker, guard and reader models only exchange text."""
+    return role == "target" or role.startswith("default")
+
+
 def check_model(model: str, roles: list[str], state: EnvState, timeout: float) -> ModelOutcome:
-    """One minimal call, then one call that offers a tool. The harness needs
-    both: every adapter drives the agent through tool calls."""
+    """One minimal call, then, for a model that drives the agent, one call
+    that offers a tool: every adapter drives the agent through tool calls.
+    A model used only as attacker, guard or reader is not asked for tools."""
     name = f"Model {model}"
     role_text = ", ".join(roles)
     client = make_client().with_options(timeout=timeout, max_retries=0)
@@ -488,6 +495,11 @@ def check_model(model: str, roles: list[str], state: EnvState, timeout: float) -
             "The endpoint is not behaving like an OpenAI-compatible chat API; check the base URL."))
     served = getattr(reply, "model", None)
     served_note = f", served as {served}" if served and served != model else ""
+    if not any(_drives_the_agent(role) for role in roles):
+        return ModelOutcome(CheckResult(
+            name, Status.PASS,
+            f"[{role_text}] answers ({elapsed_ms} ms{served_note}); tool calling not checked, "
+            "this role only exchanges text"))
 
     try:
         tool_reply = chat_completion(

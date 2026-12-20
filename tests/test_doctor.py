@@ -116,6 +116,15 @@ def test_a_model_that_rejects_tools_fails(use_fake):
     assert "tool (function) calling" in result.fix
 
 
+def test_a_helper_model_is_not_asked_for_tool_calls(use_fake):
+    """The guard, reader and attacker only exchange text, so a model without
+    tool calling is fine in those roles."""
+    result = doctor.check_model("fake/no-tools", ["guard (GUARD_MODEL)"], _NO_ENV, 10.0).result
+    assert result.status is Status.PASS and "tool calling not checked" in result.finding
+    both = doctor.check_model("fake/no-tools", ["target", "guard (GUARD_MODEL)"], _NO_ENV, 10.0).result
+    assert both.status is Status.FAIL
+
+
 def test_an_unknown_model_fails_with_close_names_from_the_models_list(use_fake):
     result = _model("fake/rejected")
     assert result.status is Status.FAIL and result.finding.startswith("[target] model not found")
