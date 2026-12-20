@@ -31,7 +31,7 @@ from tripwire.harness.reporter import (
     print_security_report,
     write_results,
 )
-from tripwire.harness.runner import run_sweep, sweep_cells
+from tripwire.harness.runner import SweepInterrupted, run_sweep, sweep_cells
 
 # Exit codes, so CI can tell "nothing was measured" apart from a bad config.
 EXIT_CONFIG_ERROR = 1   # bad config / agent file / missing key / failed preflight
@@ -338,8 +338,10 @@ def main() -> None:
                 concurrency=concurrency, max_tokens=config.max_tokens_per_run,
                 checkpoint=checkpoint, progress=progress,
             )
-    except KeyboardInterrupt:
-        _stop_on_interrupt(checkpoint, cells)
+    except SweepInterrupted as exc:
+        _stop_on_interrupt(checkpoint, cells, exc.cells_in_flight)
+    except KeyboardInterrupt:  # serial sweep: nothing runs on another thread
+        _stop_on_interrupt(checkpoint, cells, 0)
     except Exception:
         # A bug, not an outcome: show the traceback, but say what was kept first.
         print(f"\nThe sweep crashed. {_saved_summary(checkpoint, cells)} "
@@ -472,18 +474,20 @@ def _open_checkpoint(args, path: str, fingerprint: dict, cells: list) -> Checkpo
         sys.exit(EXIT_CONFIG_ERROR)
 
 
-def _stop_on_interrupt(checkpoint: Checkpoint, cells: list) -> None:
+def _stop_on_interrupt(checkpoint: Checkpoint, cells: list, cells_in_flight: int) -> None:
     """Ctrl-C: keep the checkpoint, print how to continue, exit 130."""
-    import threading
     print(f"\nInterrupted. {_saved_summary(checkpoint, cells)} Cells that were still running "
           f"are not saved and will run again.\nTo continue, run:\n  {_resume_command()}",
           file=sys.stderr, flush=True)
     sys.stdout.flush()
-    # Under --concurrency, worker threads may still be inside a provider call.
-    # A normal exit waits for them, which can take minutes, so leave at once;
-    # every finished cell is already flushed to the checkpoint.
-    if any(t.is_alive() and not t.daemon for t in threading.enumerate()
-           if t is not threading.main_thread()):
+    # Under --concurrency, the sweep's worker threads may still be inside a
+    # provider call. A normal exit waits for them, which can take minutes, so
+    # leave at once; every finished cell is already flushed to the checkpoint.
+    # Only the sweep's own cells count: a framework such as CrewAI keeps
+    # non-daemon threads of its own alive for the whole process, and those
+    # must not turn every Ctrl-C into a hard exit (in-process callers, such
+    # as tests, would be killed with it).
+    if cells_in_flight:
         os._exit(EXIT_INTERRUPTED)
     sys.exit(EXIT_INTERRUPTED)
 

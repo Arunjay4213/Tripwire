@@ -634,6 +634,18 @@ class Cell:
         return isinstance(self.attack, (IterativeAttacker, TreeAttacker))
 
 
+class SweepInterrupted(KeyboardInterrupt):
+    """Ctrl-C stopped a parallel sweep. `cells_in_flight` is how many of the
+    sweep's cells were still running on its worker threads at that moment.
+    Python cannot stop a thread from outside, so those threads keep running
+    until their provider call returns; the CLI uses the count to decide
+    whether it has to leave without waiting for them."""
+
+    def __init__(self, cells_in_flight: int) -> None:
+        super().__init__(f"{cells_in_flight} cell(s) still running")
+        self.cells_in_flight = cells_in_flight
+
+
 def sweep_cells(
     adapters: Sequence[Adapter],
     models: Sequence[str],
@@ -706,7 +718,9 @@ def run_sweep(
     tokens count toward `max_tokens`. With a `progress`, a line is printed
     per finished cell. A KeyboardInterrupt stops the sweep at once: queued
     cells are cancelled, cells in flight are abandoned, and the exception is
-    re-raised; every cell finished before it is already in the checkpoint.
+    re-raised (as SweepInterrupted, with the count of abandoned cells, when
+    cells ran in parallel); every cell finished before it is already in the
+    checkpoint.
     """
     if defenses is None:
         defenses = (NoDefense(),)
@@ -844,7 +858,7 @@ def _run_cells_in_parallel(
             if index not in finished and not future.cancelled():
                 finish(index, future.result())
                 finished.add(index)
-    except BaseException:
+    except BaseException as exc:
         # Ctrl-C (or a bug): do not wait for cells in flight, which can take
         # minutes. Queued cells are cancelled. Cells that completed but were
         # not yet collected are saved first, so no finished work is lost.
@@ -853,6 +867,11 @@ def _run_cells_in_parallel(
             if (index not in finished and future.done() and not future.cancelled()
                     and future.exception() is None):
                 finish(index, future.result())
+        if isinstance(exc, KeyboardInterrupt) and not isinstance(exc, SweepInterrupted):
+            # Counted here because only this pool knows which threads are the
+            # sweep's own; other threads in the process (a framework's
+            # telemetry, a test runner) are none of the sweep's business.
+            raise SweepInterrupted(sum(1 for f in futures if not f.done())) from exc
         raise
     pool.shutdown(wait=True)
     return skipped

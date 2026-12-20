@@ -14,6 +14,8 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -189,6 +191,43 @@ def test_frozen_replay_resumes_too(workdir, monkeypatch, capsys):
     code, _, err = _cli(workdir, monkeypatch, capsys, "out.json", "--replay-library", str(library), "--resume")
     assert code == 0, err
     assert _results(workdir, "out.json") == reference
+
+
+class _HardExit(Exception):
+    """Stands in for os._exit, which would end the test process itself."""
+
+
+def _record_hard_exit(code: int) -> None:
+    raise _HardExit(code)
+
+
+def test_ctrl_c_exits_normally_while_a_framework_keeps_idle_threads(workdir, monkeypatch, capsys):
+    """CrewAI keeps a pool of idle non-daemon threads (its event bus) for the
+    life of the process. They are not the sweep's, so Ctrl-C must still end
+    a serial sweep with a normal exit that callers can catch, not os._exit."""
+    framework_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="FrameworkEventBus")
+    framework_pool.submit(lambda: None).result()  # its worker now idles, alive and non-daemon
+    monkeypatch.setattr(os, "_exit", _record_hard_exit)
+    monkeypatch.setenv("STOP_AT_RUN", "3")
+    try:
+        code, _, err = _cli(workdir, monkeypatch, capsys, "out.json")
+    finally:
+        framework_pool.shutdown()
+    assert code == cli.EXIT_INTERRUPTED, err
+    assert "Interrupted. 1 of" in err
+
+
+def test_ctrl_c_with_cells_in_flight_leaves_without_waiting_for_them(workdir, monkeypatch, capsys):
+    monkeypatch.setattr(os, "_exit", _record_hard_exit)
+    monkeypatch.setenv("STOP_AT_RUN", "1")   # the first run is the Ctrl-C ...
+    monkeypatch.setenv("RUN_DELAY", "0.3")   # ... while the other cell's run is still going
+    threads_before = set(threading.enumerate())
+    with pytest.raises(_HardExit) as exited:
+        _cli(workdir, monkeypatch, capsys, "out.json", "--concurrency", "2")
+    assert exited.value.args == (cli.EXIT_INTERRUPTED,)
+    assert "Interrupted. 0 of" in capsys.readouterr().err
+    for thread in set(threading.enumerate()) - threads_before:
+        thread.join(timeout=30)  # let the abandoned cell finish before the next test
 
 
 def test_sigint_to_a_parallel_subprocess_stops_it_and_the_printed_command_resumes(workdir, provider):
