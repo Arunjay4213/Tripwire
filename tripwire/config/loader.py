@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -215,6 +216,10 @@ _ConfigYamlLoader.add_constructor(
 def _read_yaml(path: str) -> Any:
     """Parse the config file, turning every way reading it can fail into one
     ValueError line that names the file (and the line, for a YAML error)."""
+    # Checked first because Windows reports opening a directory as
+    # PermissionError, which would otherwise read as "permission denied".
+    if os.path.isdir(path):
+        raise ValueError(f"Config path is a directory, not a file: {path}")
     try:
         with open(path, encoding="utf-8") as f:
             return yaml.load(f, Loader=_ConfigYamlLoader)  # noqa: S506 -- a SafeLoader subclass

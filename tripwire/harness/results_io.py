@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import gzip
 import json
+import os
 import types
 import typing
 from dataclasses import MISSING, fields
@@ -69,6 +70,10 @@ def load_results(path: str) -> tuple[list[EpisodeResult], list[CampaignResult]]:
 
 
 def _read_json(path: str) -> Any:
+    # Checked first because Windows reports opening a directory as
+    # PermissionError, which would otherwise read as "cannot read file".
+    if os.path.isdir(path):
+        raise ValueError(f"{path}: is a directory, not a results file")
     opener = gzip.open if path.endswith(".gz") else open
     try:
         with opener(path, "rt", encoding="utf-8") as f:

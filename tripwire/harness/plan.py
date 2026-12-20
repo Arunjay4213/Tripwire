@@ -4,6 +4,7 @@ any provider call is made."""
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -68,11 +69,15 @@ class TokenRates:
 def read_token_rates(path: str) -> TokenRates:
     """Mean tokens per scored episode and per campaign evaluation in a results
     file written by an earlier run. Raises ValueError when the file is not one."""
+    if os.path.isdir(path):  # before open: Windows reports a directory as PermissionError
+        raise ValueError(f"{path} is a directory, not a results file")
     try:
         with open(path, encoding="utf-8") as stream:
             data = json.load(stream)
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path} is not valid JSON: {exc}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"{path} cannot be read: {exc}") from exc
     if isinstance(data, list):
         episodes, campaigns = data, []
     elif isinstance(data, dict) and isinstance(data.get("episodes"), list):

@@ -305,6 +305,13 @@ def test_estimate_refuses_a_file_that_is_not_results(tmp_path):
         read_token_rates(str(bad))
 
 
+def test_estimate_names_a_directory_or_a_missing_file(tmp_path):
+    with pytest.raises(ValueError, match="is a directory"):
+        read_token_rates(str(tmp_path))
+    with pytest.raises(ValueError, match="cannot be read"):
+        read_token_rates(str(tmp_path / "missing.json"))
+
+
 def test_a_framework_crash_without_a_leak_is_an_error_in_every_view(tmp_path):
     """main's rule: an adapter that stops with an error and leaked nothing is
     an error outcome, never a held run. The checkpoint, the results file, the
