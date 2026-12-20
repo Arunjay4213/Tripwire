@@ -90,8 +90,8 @@ def recursion_limit_for(max_turns: int) -> int:
 
 def _import_langchain():
     try:
-        from langchain.agents import create_agent
-        from langchain_openai import ChatOpenAI
+        from langchain.agents import create_agent  # pyright: ignore[reportMissingImports]
+        from langchain_openai import ChatOpenAI  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     return create_agent, ChatOpenAI

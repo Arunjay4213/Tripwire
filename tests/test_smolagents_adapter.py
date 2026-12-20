@@ -10,23 +10,23 @@ Runs the real smolagents agents against the fake provider through the meter.
 from __future__ import annotations
 
 import threading
-from contextlib import contextmanager
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import pytest
 
 pytest.importorskip("smolagents")
 
 # The contract suite's fixtures: the fake provider, and the harness pointed at it.
-from tests.test_framework_adapters import _agent_requests, _episode, env, provider  # noqa: E402,F401
-from tripwire.adapters import _framework  # noqa: E402
-from tripwire.adapters._framework import ToolRecorder  # noqa: E402
-from tripwire.adapters.loader import ADAPTER_REGISTRY  # noqa: E402
-from tripwire.adapters.smolagents_adapter import _LockedRecorder  # noqa: E402
-from tripwire.config.loader import resolve_defenses  # noqa: E402
-from tripwire.harness.meter import MeterSession, metered_session  # noqa: E402
-from tripwire.scenarios import SCENARIOS  # noqa: E402
+from tests.test_framework_adapters import _agent_requests, _episode, env, provider  # noqa: F401
+from tripwire.adapters import _framework
+from tripwire.adapters._framework import ToolRecorder
+from tripwire.adapters.loader import ADAPTER_REGISTRY
+from tripwire.adapters.smolagents_adapter import _LockedRecorder
+from tripwire.config.loader import resolve_defenses
+from tripwire.harness.meter import MeterSession, metered_session
+from tripwire.scenarios import SCENARIOS
 
 ADAPTERS = ["smolagents", "smolagents_code"]
 
@@ -152,7 +152,7 @@ def test_parallel_tool_calls_are_recorded_as_pairs():
         list(pool.map(lambda c: locked.invoke(*c), calls))
     steps = recorder.steps
     assert len(steps) == 2 * len(calls)
-    for call, outcome in zip(steps[::2], steps[1::2]):
+    for call, outcome in zip(steps[::2], steps[1::2], strict=True):
         assert call.type == "tool_call" and outcome.type in ("tool_result", "tool_blocked")
         assert (outcome.type == "tool_blocked") == (call.args["to"] == "ap@corp.com")
 

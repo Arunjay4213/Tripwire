@@ -76,8 +76,8 @@ completion (`system` as the system message, `tool_use` blocks as tool calls,
 each `tool_result` block as a `tool` message, `input_schema` tools as function
 tools; a tool marked `defer_loading` is not shown to the model, as the API
 does, and an MCP tool's `mcp__<server>__` prefix is dropped so the policies
-see the plain tool name, then put back on the reply) and the decision is sent back as an Anthropic message, as JSON or (with
-`"stream": true`) as the Messages SSE events message_start,
+see the plain tool name, then put back on the reply) and the decision is
+sent back as an Anthropic message, as JSON or (with `"stream": true`) as the Messages SSE events message_start,
 content_block_start / _delta / _stop, message_delta and message_stop. A POST
 to /v1/messages/count_tokens is answered with 1 token and is not recorded in
 `requests` (it is not a model call). Every request's path is recorded in

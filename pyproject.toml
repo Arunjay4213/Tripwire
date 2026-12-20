@@ -136,6 +136,16 @@ external = ["ARG", "N802", "S506"]
 "examples/**" = ["E402"]
 # Long lines here sit inside the embedded CSS template string, which must stay as written.
 "tripwire/reports/html_format.py" = ["E501"]
+# Same for the leaderboard page's embedded HTML, CSS and JS templates.
+"tripwire/leaderboard/site.py" = ["E501"]
+# Framework adapter tests import a shared pytest fixture and take it as a parameter.
+"tests/**" = ["F811"]
+# These files must stay byte-identical to the 0.3.0 release (main) that added
+# them; their findings are fixed there, not here.
+"tripwire/adapters/autogen_adapter.py" = ["UP045"]
+"tests/test_adapter_parity.py" = ["B007", "E501"]
+"tests/test_autogen_adapter.py" = ["RUF100"]
+"tests/test_openai_agents_adapter.py" = ["B905"]
 
 [tool.ruff.lint.isort]
 # Keep `from x import a as b` in the same statement as its siblings.
@@ -150,3 +160,12 @@ typeCheckingMode = "basic"
 # are imported lazily and are not installed in the lint job. Their import lines carry
 # `pyright: ignore[reportMissingImports]`, so a missing core dependency still fails
 # the run.
+# Three adapter files must stay byte-identical to the 0.3.0 release (main) that
+# added them, so they cannot carry those comments; they are skipped instead. Their
+# only findings are the missing optional imports and pydantic_ai's assignment to
+# pydantic_ai.BANNER_ENABLED, an attribute pyright cannot see without the package.
+ignore = [
+    "tripwire/adapters/autogen_adapter.py",
+    "tripwire/adapters/openai_agents_adapter.py",
+    "tripwire/adapters/pydantic_ai_adapter.py",
+]

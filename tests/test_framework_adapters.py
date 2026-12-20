@@ -19,12 +19,12 @@ import pytest
 
 from tests.fake_provider import CODE_TOOL_RE, FakeProvider
 from tripwire.adapters._common import message_text
+from tripwire.adapters.base import EpisodeSpec
 from tripwire.adapters.loader import ADAPTER_REGISTRY
 from tripwire.config.loader import resolve_attacks, resolve_defenses
 from tripwire.defenses.spotlighting import OPEN_DELIMITER
 from tripwire.harness.meter import reset_meter
 from tripwire.harness.runner import run_episode
-from tripwire.adapters.base import EpisodeSpec
 from tripwire.scenarios import SCENARIOS
 
 # adapter name -> the import name of the framework it drives (comma-separated

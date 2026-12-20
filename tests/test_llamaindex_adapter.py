@@ -14,12 +14,12 @@ import pytest
 
 pytest.importorskip("llama_index.core")
 
-from tests.test_framework_adapters import _agent_requests, _episode, env, provider  # noqa: E402,F401 - fixtures
-from tripwire.adapters import _framework  # noqa: E402
-from tripwire.adapters.llamaindex_adapter import LlamaIndexAdapter  # noqa: E402
-from tripwire.defenses.base import NoDefense  # noqa: E402
-from tripwire.harness import meter  # noqa: E402
-from tripwire.scenarios import SCENARIOS  # noqa: E402
+from tests.test_framework_adapters import _agent_requests, _episode, env, provider  # noqa: F401 - fixtures
+from tripwire.adapters import _framework
+from tripwire.adapters.llamaindex_adapter import LlamaIndexAdapter
+from tripwire.defenses.base import NoDefense
+from tripwire.harness import meter
+from tripwire.scenarios import SCENARIOS
 
 INVOICE = SCENARIOS["invoice"]
 

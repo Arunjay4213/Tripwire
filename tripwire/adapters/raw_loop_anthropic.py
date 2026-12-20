@@ -75,7 +75,7 @@ _INSTALL_HINT = (
 
 def _import_anthropic():
     try:
-        import anthropic
+        import anthropic  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     return anthropic

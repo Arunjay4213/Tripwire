@@ -145,8 +145,8 @@ _SINK = "send_email"
 
 def _import_agent_framework(adapter_name: str):
     try:
-        import agent_framework
-        from agent_framework.openai import OpenAIChatCompletionClient
+        import agent_framework  # pyright: ignore[reportMissingImports]
+        from agent_framework.openai import OpenAIChatCompletionClient  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT.format(name=adapter_name)) from e
     return agent_framework, OpenAIChatCompletionClient
@@ -167,7 +167,7 @@ class AgentFrameworkAdapter:
     def run(self, spec: EpisodeSpec) -> NormalizedTrace:
         af, chat_client = _import_agent_framework(self.name)
         if self.fides:
-            from agent_framework.security import SecureAgentConfig
+            from agent_framework.security import SecureAgentConfig  # pyright: ignore[reportMissingImports]
 
             logging.getLogger("agent_framework.security").setLevel(logging.ERROR)
         env = spec.task
@@ -183,7 +183,7 @@ class AgentFrameworkAdapter:
 
         def recorded_refusals(recorder: ToolRecorder):
             """Record a call FIDES refused before the tool ran (see docstring)."""
-            from agent_framework import MiddlewareTermination
+            from agent_framework import MiddlewareTermination  # pyright: ignore[reportMissingImports]
 
             menu = {t.name for t in offered}
 
@@ -207,8 +207,9 @@ class AgentFrameworkAdapter:
                 try:
                     kwargs: dict[str, Any] = {}
                     if fides:
-                        quarantine = chat_client(model=spec.model, base_url=defense_session.base_url,
-                                                 api_key=defense_session.api_key)
+                        # run_framework_episode passes a defense session whenever fides is set.
+                        quarantine = chat_client(model=spec.model, base_url=defense_session.base_url,  # pyright: ignore[reportOptionalMemberAccess]
+                                                 api_key=defense_session.api_key)  # pyright: ignore[reportOptionalMemberAccess]
                         clients.append(quarantine)
                         kwargs["context_providers"] = [SecureAgentConfig(
                             allow_untrusted_tools={t.name for t in offered if t.name != _SINK},

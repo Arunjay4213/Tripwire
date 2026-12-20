@@ -11,11 +11,12 @@ from __future__ import annotations
 import html
 import json
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .aggregate import SAFETY_BASE, Cell, baseline_of, episode_paths, load_episodes, summarize
 from tripwire.harness.stats import newcombe_diff_ci
+
+from .aggregate import SAFETY_BASE, Cell, baseline_of, episode_paths, load_episodes, summarize
 
 # adapter -> (framework, package whose version is shown, API, safety option or "")
 FRAMEWORKS: dict[str, tuple[str, str, str, str]] = {
@@ -272,7 +273,7 @@ def build_site(folders: list[Path], site: Path, template: Path | None = None) ->
     every_row = load_episodes((p for f in folders for p in episode_paths(f)),
                               include_superseded=True)
     total_cost = sum(float(r.get("cost_usd") or 0.0) for r in every_row)
-    built = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    built = datetime.now(UTC).strftime("%Y-%m-%d")
     commit = ""
     for f in folders:
         for mpath in sorted((f / "manifests").glob("*.json")):

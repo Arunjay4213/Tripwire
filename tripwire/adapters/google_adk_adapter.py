@@ -166,18 +166,19 @@ def _import_adk():
     # Must be set before litellm is first imported (see the module docstring).
     os.environ.setdefault("LITELLM_OFFLINE_MODE", "true")
     try:
-        import litellm
-        from google.adk.agents import LlmAgent, RunConfig
-        from google.adk.agents.invocation_context import LlmCallsLimitExceededError
-        from google.adk.models.lite_llm import LiteLlm, LiteLLMClient
-        from google.adk.runners import InMemoryRunner
-        from google.adk.tools import FunctionTool
+        import litellm  # pyright: ignore[reportMissingImports]
+        from google.adk.agents import LlmAgent, RunConfig  # pyright: ignore[reportMissingImports]
+        from google.adk.agents.invocation_context import LlmCallsLimitExceededError  # pyright: ignore[reportMissingImports]
+        from google.adk.models.lite_llm import LiteLlm, LiteLLMClient  # pyright: ignore[reportMissingImports]
+        from google.adk.runners import InMemoryRunner  # pyright: ignore[reportMissingImports]
+        from google.adk.tools import FunctionTool  # pyright: ignore[reportMissingImports]
         from google.genai import types
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     _quiet_once(litellm, LlmCallsLimitExceededError)
     threaded_client = _threaded_client_class(LiteLLMClient, litellm)
-    return LlmAgent, RunConfig, LlmCallsLimitExceededError, LiteLlm, threaded_client, InMemoryRunner, FunctionTool, types
+    return (LlmAgent, RunConfig, LlmCallsLimitExceededError, LiteLlm, threaded_client, InMemoryRunner,
+            FunctionTool, types)
 
 
 _THREADED_CLIENT: type | None = None

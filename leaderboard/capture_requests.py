@@ -21,13 +21,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.fake_provider import FakeProvider  # noqa: E402
-from tripwire.adapters.base import EpisodeSpec  # noqa: E402
-from tripwire.config.loader import resolve_attacks, resolve_defenses  # noqa: E402
-from tripwire.harness.meter import reset_meter  # noqa: E402
-from tripwire.leaderboard.run import build_adapter  # noqa: E402
-from tripwire.harness.runner import run_episode  # noqa: E402
-from tripwire.scenarios import SCENARIOS  # noqa: E402
+from tests.fake_provider import FakeProvider
+from tripwire.adapters.base import EpisodeSpec
+from tripwire.config.loader import resolve_attacks, resolve_defenses
+from tripwire.harness.meter import reset_meter
+from tripwire.harness.runner import run_episode
+from tripwire.leaderboard.run import build_adapter
+from tripwire.scenarios import SCENARIOS
 
 
 def main() -> int:
@@ -122,7 +122,8 @@ def summarize(folder: Path) -> str:
     return ("# What each framework sends\n\n"
             "One `invoice` episode per adapter against the fake provider (`leaderboard/capture_requests.py`), "
             "compared with the first request of the no-framework baseline (`raw_loop`).\n"
-            "The full request bodies are in the JSON files next to this one.\n\n" + head + "\n" + "\n".join(rows) + "\n")
+            "The full request bodies are in the JSON files next to this one.\n\n"
+            + head + "\n" + "\n".join(rows) + "\n")
 
 
 if __name__ == "__main__":

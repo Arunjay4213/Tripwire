@@ -362,7 +362,7 @@ def test_top_level_help_mentions_report(monkeypatch, capsys):
     assert "tripwire report" in capsys.readouterr().out
 
 
-def test_sweep_then_report_end_to_end(tmp_path, monkeypatch, capsys, provider):  # noqa: F811
+def test_sweep_then_report_end_to_end(tmp_path, monkeypatch, capsys, provider):
     """A real sweep through the fake provider, then `tripwire report` on the
     file it wrote: every format agrees with what the sweep measured."""
     code, out, err, results = _run_cli(

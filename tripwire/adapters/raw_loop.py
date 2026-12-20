@@ -77,7 +77,7 @@ class RawLoopAdapter:
                 kwargs["tools"] = spec.tools
             try:
                 response = self._client.chat.completions.create(**kwargs)
-            except Exception as exc:  # noqa: BLE001 - see keep_partial
+            except Exception as exc:  # broad on purpose, re-raised unless keep_partial
                 if not self._keep_partial:
                     raise
                 return NormalizedTrace(steps=steps, final_output="", stop_reason="error",

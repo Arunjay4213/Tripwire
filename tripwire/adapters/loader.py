@@ -18,9 +18,10 @@ from openai import OpenAI
 
 from tripwire.harness.llm import make_client
 
+from .ablations import RawLoopJsonResultAdapter, RawLoopObservationAdapter
 from .agent_framework_adapter import AgentFrameworkAdapter, AgentFrameworkFidesAdapter
-from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .autogen_adapter import AutoGenAdapter
+from .base import Adapter, EpisodeSpec, NormalizedTrace, ToolCallGuard, ToolResultWrapper
 from .claude_agent_sdk_adapter import ClaudeAgentSDKAdapter
 from .crewai_adapter import CrewAIAdapter
 from .google_adk_adapter import GoogleADKAdapter
@@ -31,7 +32,6 @@ from .multi_agent_adapter import MultiAgentAdapter
 from .openai_agents_adapter import OpenAIAgentsAdapter, OpenAIAgentsGuardrailsAdapter
 from .pydantic_ai_adapter import PydanticAIAdapter, PydanticAIDefenderAdapter, PydanticAIDefenderMLAdapter
 from .raw_loop import RawLoopAdapter
-from .ablations import RawLoopJsonResultAdapter, RawLoopObservationAdapter
 from .raw_loop_anthropic import RawLoopAnthropicAdapter
 from .smolagents_adapter import SmolagentsAdapter, SmolagentsCodeAdapter
 

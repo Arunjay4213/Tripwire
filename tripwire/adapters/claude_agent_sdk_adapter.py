@@ -145,7 +145,7 @@ _BLANKED = ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_
 
 def _import_sdk():
     try:
-        import claude_agent_sdk
+        import claude_agent_sdk  # pyright: ignore[reportMissingImports]
     except ImportError as e:
         raise ImportError(_INSTALL_HINT) from e
     return claude_agent_sdk
