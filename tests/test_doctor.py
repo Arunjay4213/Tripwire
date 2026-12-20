@@ -296,6 +296,27 @@ def test_missing_extra_the_config_needs_fails(tmp_path):
     assert results["Package matplotlib"].fix == 'pip install "tripwire-eval[viz]"'
 
 
+def test_every_optional_adapter_has_a_package_row():
+    from tripwire.adapters.extras import ADAPTER_PACKAGES
+
+    covered = {a for extra in doctor.EXTRAS for a in extra.adapters}
+    assert set(ADAPTER_PACKAGES) <= covered
+
+
+def test_a_package_row_fails_only_for_the_adapters_that_need_the_missing_module(tmp_path):
+    """pydantic_ai runs without pydantic_ai_harness; the defender variants do not."""
+    row = "Package pydantic_ai, pydantic_ai_harness"
+    plain, _ = doctor.check_config(_write(tmp_path, _CFG.replace("[raw_loop]", "[raw_loop, pydantic_ai]")))
+    result = {r.name: r for r in doctor.check_extras(plain, importer=_missing("pydantic_ai_harness"))}[row]
+    assert result.status is Status.SKIPPED and result.finding.startswith("pydantic_ai_harness not installed")
+
+    defended, _ = doctor.check_config(
+        _write(tmp_path, _CFG.replace("[raw_loop]", "[pydantic_ai_defender]")))
+    result = {r.name: r for r in doctor.check_extras(defended, importer=_missing("pydantic_ai_harness"))}[row]
+    assert result.status is Status.FAIL and "pydantic_ai_defender adapter" in result.finding
+    assert result.fix == 'pip install "tripwire-eval[pydantic-ai]"'
+
+
 def test_missing_core_dependency_fails():
     results = {r.name: r for r in doctor.check_extras(None, importer=_missing("langgraph"))}
     assert results["Package langgraph"].status is Status.FAIL

@@ -36,6 +36,7 @@ from urllib.parse import urlparse
 
 from dotenv import dotenv_values
 
+from tripwire.adapters.extras import ADAPTER_PACKAGES, missing_package_warning
 from tripwire.harness.llm import (
     OPENAI_DEFAULT_BASE_URL,
     ProviderFailure,
@@ -322,22 +323,34 @@ def collect_models(config: Any | None, *, config_failed: bool = False) -> tuple[
 
 @dataclass(frozen=True)
 class Extra:
-    module: str
+    modules: tuple[str, ...]  # every one must import
     pip_extra: str | None     # None: a core dependency, not an optional extra
     enables: str
-    adapters: frozenset[str]  # config adapters that cannot run without it
+    # config adapter -> the modules it cannot run without (a subset of `modules`)
+    adapters: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+def _adapter_extras() -> tuple[Extra, ...]:
+    """One row per optional extra a framework adapter needs, from the shared
+    table in tripwire/adapters/extras.py."""
+    by_extra: dict[str, dict[str, tuple[str, ...]]] = {}
+    for adapter, package in ADAPTER_PACKAGES.items():
+        by_extra.setdefault(package.pip_extra, {})[adapter] = package.modules
+    rows = []
+    for pip_extra, adapters in by_extra.items():
+        modules = tuple(dict.fromkeys(m for mods in adapters.values() for m in mods))
+        names = ", ".join(adapters)
+        enables = f"the {names} adapter{'s' if len(adapters) > 1 else ''}"
+        rows.append(Extra(modules, pip_extra, enables, adapters))
+    return tuple(rows)
 
 
 EXTRAS = (
-    Extra("langgraph", None, "the langgraph and multi_agent adapters",
-          frozenset({"langgraph", "multi_agent"})),
-    Extra("crewai", "crewai", "the crewai adapter", frozenset({"crewai"})),
-    Extra("autogen_agentchat", "autogen", "the autogen adapter", frozenset({"autogen"})),
-    Extra("agents", "openai-agents", "the openai_agents adapter", frozenset({"openai_agents"})),
-    Extra("pydantic_ai", "pydantic-ai", "the pydantic_ai adapter", frozenset({"pydantic_ai"})),
-    Extra("agentdojo", "agentdojo", "the AgentDojo bridge (tripwire.environments.agentdojo_bridge)",
-          frozenset()),
-    Extra("matplotlib", "viz", "the analysis plots (scripts/experiments)", frozenset()),
+    Extra(("langgraph",), None, "the langgraph and multi_agent adapters",
+          {"langgraph": ("langgraph",), "multi_agent": ("langgraph",)}),
+    *_adapter_extras(),
+    Extra(("agentdojo",), "agentdojo", "the AgentDojo bridge (tripwire.environments.agentdojo_bridge)"),
+    Extra(("matplotlib",), "viz", "the analysis plots (scripts/experiments)"),
 )
 
 
@@ -346,11 +359,16 @@ def check_extras(config: Any | None,
     used = {a.name for a in config.adapters} if config is not None else set()
     results = []
     for extra in EXTRAS:
-        name = f"Package {extra.module}"
-        try:
-            importer(extra.module)
-        except Exception as e:  # noqa: BLE001 -- a broken install raises more than ImportError
-            needed = bool(extra.adapters & used)
+        name = f"Package {', '.join(extra.modules)}"
+        failed: dict[str, Exception] = {}
+        for module in extra.modules:
+            try:
+                importer(module)
+            except Exception as e:  # noqa: BLE001 -- a broken install raises more than ImportError
+                failed[module] = e
+        if failed:
+            e = next(iter(failed.values()))
+            blocked = sorted(a for a, mods in extra.adapters.items() if a in used and set(mods) & set(failed))
             if extra.pip_extra is None:
                 results.append(CheckResult(
                     name, Status.FAIL, f"core dependency does not import ({type(e).__name__}); "
@@ -359,10 +377,12 @@ def check_extras(config: Any | None,
                 ))
                 continue
             command = f'pip install "{DISTRIBUTION}[{extra.pip_extra}]"'
-            reason = "not installed" if isinstance(e, ModuleNotFoundError) else \
-                f"installed but fails to import ({type(e).__name__}: {e})"
-            if needed:
-                adapters = ", ".join(sorted(extra.adapters & used))
+            missing = ", ".join(failed) if len(extra.modules) > 1 else ""
+            reason = (f"{missing} " if missing else "") + (
+                "not installed" if isinstance(e, ModuleNotFoundError) else
+                f"installed but fails to import ({type(e).__name__}: {e})")
+            if blocked:
+                adapters = ", ".join(blocked)
                 results.append(CheckResult(
                     name, Status.FAIL, f"{reason}, and the config uses the {adapters} adapter",
                     command,
@@ -373,12 +393,13 @@ def check_extras(config: Any | None,
                     command,
                 ))
             continue
-        results.append(CheckResult(name, Status.PASS, f"{_dist_version(extra.module)}; enables {extra.enables}"))
+        version = _dist_version(extra.modules[0].split(".")[0])
+        results.append(CheckResult(name, Status.PASS, f"{version}; enables {extra.enables}"))
     return results
 
 
 def check_config(path: str) -> tuple[Any | None, list[CheckResult]]:
-    from tripwire.config.loader import CREWAI_MISSING_WARNING, load_config
+    from tripwire.config.loader import load_config
 
     try:
         with _placeholder_key_if_missing():
@@ -390,10 +411,11 @@ def check_config(path: str) -> tuple[Any | None, list[CheckResult]]:
             "to compare with.",
         )]
     results = [CheckResult("Config", Status.PASS, f"{path} is valid")]
-    # The missing-crewai warning is the same finding as the crewai package row.
+    # A missing-package warning is the same finding as that package's row.
+    package_warnings = {missing_package_warning(a) for a in ADAPTER_PACKAGES}
     results += [CheckResult("Config warning", Status.WARN, w,
                             "The sweep still runs; change the config if this is not what you meant.")
-                for w in config.warnings if w != CREWAI_MISSING_WARNING]
+                for w in config.warnings if w not in package_warnings]
     results.append(_sweep_plan(config))
     return config, results
 

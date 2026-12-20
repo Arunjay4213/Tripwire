@@ -469,6 +469,43 @@ def test_crewai_adapter_without_the_extra_warns(tmp_path, monkeypatch):
     assert any('pip install "tripwire-eval[crewai]"' in w for w in cfg.warnings)
 
 
+def test_every_registered_adapter_is_core_or_names_its_extra():
+    """The one table behind this warning and doctor's package rows covers the
+    whole registry, and every extra it names exists in pyproject.toml."""
+    import tomllib
+    from pathlib import Path
+
+    from tripwire.adapters.extras import ADAPTER_PACKAGES, CORE_ADAPTERS
+    from tripwire.adapters.loader import ADAPTER_REGISTRY
+
+    assert set(ADAPTER_REGISTRY) == CORE_ADAPTERS | set(ADAPTER_PACKAGES)
+    assert not CORE_ADAPTERS & set(ADAPTER_PACKAGES)
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    extras = set(pyproject["project"]["optional-dependencies"])
+    assert {p.pip_extra for p in ADAPTER_PACKAGES.values()} <= extras
+
+
+@pytest.mark.parametrize("adapter, extra", [
+    ("google_adk", "google-adk"),            # dotted module whose parent may be absent
+    ("openai_agents_guardrails", "openai-guardrails"),
+    ("raw_loop_anthropic", "claude-agent-sdk"),
+])
+def test_framework_adapter_without_its_package_warns_with_its_extra(tmp_path, monkeypatch, adapter, extra):
+    from tripwire.adapters import extras
+
+    monkeypatch.setattr(extras, "module_present", lambda _m: False)
+    cfg = load_config(_write(tmp_path, _VALID.replace("[raw_loop]", f"[raw_loop, {adapter}]")))
+    assert [w for w in cfg.warnings if "optional package" in w] == [
+        f"adapter '{adapter}' needs an optional package that is not installed, so every {adapter} "
+        f'episode will error. Install it with: pip install "tripwire-eval[{extra}]"']
+
+
+def test_missing_dotted_module_with_absent_parent_counts_as_absent():
+    from tripwire.adapters.extras import module_present
+
+    assert module_present("json") and not module_present("no_such_pkg_xyz.sub")
+
+
 def test_yaml_merge_keys_still_work(tmp_path):
     """The duplicate-key check must not break YAML anchors and merges."""
     text = _VALID + "limits: &l\n  max_turns: 3\noutbound_guard:\n  <<: {fail_closed: false}\n"
