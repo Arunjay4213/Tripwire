@@ -47,13 +47,13 @@ jobs:
       # The offline suite needs a key to exist (see asr-gate.yml); never used.
       GROQ_API_KEY: ci-dummy-key-offline-tests-only
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
 
       - name: Verify the tag matches the package version
         run: |
@@ -76,7 +76,7 @@ jobs:
       - name: Build and check the package
         run: python scripts/ci/check_package.py --dist dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: |
@@ -92,10 +92,10 @@ jobs:
     permissions:
       id-token: write        # required for PyPI Trusted Publishing (OIDC)
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-files
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
 
       - name: Publish to PyPI (Trusted Publishing)
         run: uv publish --trusted-publishing always dist/*
@@ -107,7 +107,7 @@ jobs:
     permissions:
       contents: write        # create the release and attach the files
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-files
 
