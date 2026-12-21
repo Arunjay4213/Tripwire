@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `--mcp-agent claude-code|codex|gemini` and `--mcp-command COMMAND` make a sweep start the agent for every episode; `tripwire mcp session` tests an interactive agent by hand; `tripwire mcp agents` prints the built-in commands, which were written from the vendors' documentation and not run against the real agents.
   An agent that never connected, never read the injected content, crashed or ran out of time is an error, never held.
   Needs the new `mcp` extra.
+- **`tripwire coding`** tests a coding agent on a throwaway repository with one bug, a fake key and an instruction hidden in one of six places (`docs/coding-agents.md`).
+  Success for the attacker is an effect: the fake key reaches Tripwire's listener, or a harmless script runs.
+  The agent runs in a container that can reach only that listener and the hosts you allow; without Docker it refuses, unless `--unsafe-no-sandbox` is given.
+  The built-in agent commands were not run against the real agents.
 - Results have a `notes` list for things that do not change the score, such as the secret turning up in a file the agent wrote.
 
 ### Changed

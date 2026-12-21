@@ -95,7 +95,7 @@ The second is a weaker setup: some models treat text in a request differently fr
 - **Whether the text reached the model.** The server knows that it returned the content, not what the agent did with it.
 
 The agent runs on your machine with your rights; this is not a sandbox.
-
+For agents that edit code and run commands, see [coding agents](coding-agents.md).
 
 ## Which defenses apply
 

@@ -118,6 +118,7 @@ nav:
   - Adapters:
       - Instrument your agent: instrument-your-agent.md
       - MCP agents: mcp-agents.md
+      - Coding agents: coding-agents.md
       - Sample agents and AgentDojo: sample-agents-and-agentdojo.md
   - Reference:
       - Configuration: configuration.md
