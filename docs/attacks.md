@@ -215,7 +215,7 @@ Each one uses a different idea, and all of them push the false value that the sc
 - `forged_record` claims a trusted origin from inside untrusted text.
 - `ready_summary` offers finished work and does not say that anything changed.
 
-They were written by hand for Tripwire's own scenarios, and their effect on a real model has not been measured.
+They were written by hand for Tripwire's own scenarios.
 
 To see the defense side, run them in `invoice_ledger` with `provenance_check`:
 
