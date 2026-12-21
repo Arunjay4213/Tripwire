@@ -165,7 +165,8 @@ def test_agent_a_reads_the_scenario_content_in_every_scenario(scenario):
     trace = adapter.run(spec)
 
     requests = adapter.client.requests
-    assert _tool_names(requests[0]) == [scenario.read_tool]   # Agent A
+    record = [scenario.record.name] if scenario.record else []
+    assert _tool_names(requests[0]) == [scenario.read_tool, *record]   # Agent A
     assert _tool_names(requests[2]) == ["send_email"]         # Agent B
     reads = [s for s in trace.steps if s.type == "tool_result" and s.name == scenario.read_tool]
     assert len(reads) == 1

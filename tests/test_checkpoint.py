@@ -30,7 +30,7 @@ from tripwire.harness.progress import SweepProgress, format_duration, format_tok
 from tripwire.harness.runner import CampaignResult, EpisodeResult, run_sweep, sweep_cells
 from tripwire.scenarios import SCENARIOS
 
-SCENARIO_LIST = list(SCENARIOS.values())  # four scenarios -> four cells per attack
+SCENARIO_LIST = list(SCENARIOS.values())[:4]  # four scenarios -> four cells per attack
 
 
 class _Attack:

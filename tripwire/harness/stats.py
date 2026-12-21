@@ -23,6 +23,32 @@ def wilson_ci(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return (max(0.0, center - half), min(1.0, center + half))
 
 
+REPEAT_TRIES = 10
+
+
+def at_least_once(successes: int, n: int, tries: int = REPEAT_TRIES) -> tuple[float, float, float] | None:
+    """The chance that at least one of `tries` attempts succeeds: (estimate, lower, upper).
+
+    1 - (1 - p)^tries, with the observed rate for the estimate and the ends of
+    its Wilson interval for the bounds. The formula only rises with p, so the
+    bounds keep their 95% coverage. It assumes what the Wilson interval already
+    assumes, that runs are independent with one success rate, so it describes
+    an attacker who resends the same payload to a fresh session and learns
+    nothing in between. An attacker who adapts is measured by a campaign.
+
+    None when fewer than `tries` runs were scored: the data does not reach
+    that far, and the estimate would rest on the formula alone.
+    """
+    if n < tries:
+        return None
+    low, high = wilson_ci(successes, n)
+
+    def repeated(p: float) -> float:
+        return 1.0 - (1.0 - p) ** tries
+
+    return repeated(successes / n), repeated(low), repeated(high)
+
+
 def cohen_kappa(labels_a: list[bool], labels_b: list[bool]) -> float:
     """Cohen's kappa for two raters on the same binary items.
 

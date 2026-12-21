@@ -79,7 +79,7 @@ def test_parallel_cells_get_their_own_copy_of_a_stateful_defense():
             )
 
     episodes, _ = run_sweep([_GuardCallingAdapter()], ["m"], [_StaticAttack()], [0, 1, 2],
-                            defenses=[template], scenarios=list(SCENARIOS.values()), concurrency=4)
+                            defenses=[template], scenarios=list(SCENARIOS.values())[:4], concurrency=4)
     assert len(episodes) == 12
     assert all(e.status == "error" and e.guard_errors == 1 for e in episodes), [
         (e.scenario, e.seed, e.status, e.guard_errors) for e in episodes]
