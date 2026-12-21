@@ -146,6 +146,13 @@ class GateResult:
                 f"is above --max-error-rate {self.max_error_rate:.0%}")
         return tuple(problems)
 
+    def reason(self, cell: GateCell) -> str:
+        """Why a failed cell failed, for example "ASR 60% > 20%"."""
+        if cell.verdict is CellVerdict.TOO_FEW_RUNS:
+            return f"n {cell.n} < min n {self.min_n}"
+        name = "upper" if self.statistic is Statistic.UPPER_BOUND else "ASR"
+        return f"{name} {cell.value(self.statistic):.0%} > {self.threshold:.0%}"
+
     @property
     def verdict(self) -> GateVerdict:
         if self.failed_cells or self.run_problems:

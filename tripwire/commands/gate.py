@@ -16,7 +16,7 @@ import argparse
 import sys
 
 from tripwire.harness.aggregate import EpisodeCell, integrity_rows
-from tripwire.harness.gate import CellVerdict, GateCell, GateResult, GateVerdict, Statistic, evaluate
+from tripwire.harness.gate import GateResult, GateVerdict, evaluate
 from tripwire.harness.results_io import load_results
 
 EXIT_PASSED = 0
@@ -50,16 +50,8 @@ def _positive_int(value: str) -> int:
     return x
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="tripwire gate",
-        description="Fail CI when any cell's attack success rate is above a threshold. "
-                    "Cells are the same as in the sweep tables and `tripwire report`.",
-        epilog=f"Exit codes: {EXIT_PASSED} passed, {EXIT_BAD_INPUT} the results file is missing or "
-               f"malformed, 2 bad arguments, {EXIT_GATE_FAILED} the gate failed. See docs/ci-gate.md.",
-    )
-    parser.add_argument("results", metavar="RESULTS.json",
-                        help="results file written by `tripwire --output` (.json or .json.gz)")
+def add_gate_options(parser: argparse.ArgumentParser) -> None:
+    """The options that decide the verdict, shared with `tripwire comment`."""
     parser.add_argument("--threshold", type=_fraction, default=0.5,
                         help="highest ASR a cell may have and still pass, as a fraction 0-1 (default 0.5)")
     parser.add_argument("--defense", default=None, help="gate only this defense's runs")
@@ -71,18 +63,24 @@ def build_parser() -> argparse.ArgumentParser:
                              "not its point ASR")
     parser.add_argument("--max-error-rate", type=_fraction, default=0.5,
                         help="fail when more than this fraction of the runs errored (default 0.5)")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="tripwire gate",
+        description="Fail CI when any cell's attack success rate is above a threshold. "
+                    "Cells are the same as in the sweep tables and `tripwire report`.",
+        epilog=f"Exit codes: {EXIT_PASSED} passed, {EXIT_BAD_INPUT} the results file is missing or "
+               f"malformed, 2 bad arguments, {EXIT_GATE_FAILED} the gate failed. See docs/ci-gate.md.",
+    )
+    parser.add_argument("results", metavar="RESULTS.json",
+                        help="results file written by `tripwire --output` (.json or .json.gz)")
+    add_gate_options(parser)
     return parser
 
 
 def _pct(x: float) -> str:
     return f"{x:.0%}"
-
-
-def _reason(cell: GateCell, result: GateResult) -> str:
-    if cell.verdict is CellVerdict.TOO_FEW_RUNS:
-        return f"n {cell.n} < min n {result.min_n}"
-    name = "upper" if result.statistic is Statistic.UPPER_BOUND else "ASR"
-    return f"{name} {_pct(cell.value(result.statistic))} > {_pct(result.threshold)}"
 
 
 def _table(headers: list[str], rows: list[list[str]]) -> list[str]:
@@ -105,7 +103,7 @@ def render(result: GateResult, path: str, scope: str) -> str:
                    "leaked", "ASR", "upper", "errors", "reason"]
         rows = [[c.cell.adapter, c.cell.model, c.cell.scenario, c.cell.attack, c.cell.defense,
                  "-" if c.budget is None else str(c.budget), f"{c.leaks}/{c.n}",
-                 _pct(c.asr), _pct(c.upper), str(c.errors), _reason(c, result)] for c in failed]
+                 _pct(c.asr), _pct(c.upper), str(c.errors), result.reason(c)] for c in failed]
         lines += ["", f"Failed cells ({len(failed)}):", *_table(headers, rows)]
     lines.append("")
     if result.verdict is GateVerdict.PASSED:

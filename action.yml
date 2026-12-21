@@ -10,6 +10,10 @@
 #     env:
 #       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 #
+# With `comment: "true"` it also keeps one comment on the pull request up to date
+# (needs `permissions: pull-requests: write`). With `results-file` it gates a
+# file you already have and calls no model.
+#
 # Provider keys are not inputs: set them as env: on the step that uses this
 # action, as above. Every input reaches the shell through an env: variable and
 # is quoted there, never pasted into the script text, so an input cannot run
@@ -26,8 +30,15 @@ branding:
 
 inputs:
   config:
-    description: Path to the Tripwire config (threat_model.yaml), relative to the workspace.
-    required: true
+    description: Path to the Tripwire config (threat_model.yaml), relative to the workspace. Required unless results-file is set.
+    required: false
+    default: ""
+  results-file:
+    description: >-
+      Gate this existing results file instead of running a sweep. Needs no
+      provider key; config, agent, extra-args and output are ignored.
+    required: false
+    default: ""
   agent:
     description: Optional path to your own agent file (passed as --agent). Blank runs the adapters in the config.
     required: false
@@ -58,6 +69,14 @@ inputs:
       "--concurrency 4 --strict".
     required: false
     default: ""
+  comment:
+    description: '"true" to create or update one pull request comment with the verdict. Needs pull-requests: write.'
+    required: false
+    default: "false"
+  baseline:
+    description: Optional earlier results file, relative to the workspace, that the comment compares this run with.
+    required: false
+    default: ""
   output:
     description: Where the sweep writes its results JSON.
     required: false
@@ -77,20 +96,80 @@ inputs:
 
 outputs:
   results:
-    description: Path of the results JSON the sweep wrote.
-    value: ${{ inputs.output }}
+    description: Path of the results JSON the sweep wrote (or results-file, when that is set).
+    value: ${{ inputs.results-file || inputs.output }}
+  status:
+    description: >-
+      "passed", "failed" (the gate failed or could not run) or "skipped" (a pull
+      request from a fork or Dependabot, where the provider key is not available).
+    value: ${{ steps.setup.outputs.mode == 'skip' && 'skipped' || steps.gate.outputs.status || 'failed' }}
   passed:
     description: '"true" when the gate passed, "false" when it failed or did not run.'
-    value: ${{ steps.gate.outputs.passed || 'false' }}
+    value: ${{ steps.gate.outputs.status == 'passed' }}
 
 runs:
   using: composite
   steps:
+    # Decides, before anything is installed or spent, what this run can do:
+    #   mode     sweep, results (gate results-file) or skip
+    #   comment  true or false
+    # GitHub gives a run for a fork's or Dependabot's pull request no secrets and
+    # a read-only token, so without a key it is skipped, with the reason shown.
+    # Only whether a key is set is looked at; no key is ever printed.
+    - name: Check the setup
+      id: setup
+      shell: bash
+      env:
+        TRIPWIRE_CONFIG: ${{ inputs.config }}
+        TRIPWIRE_RESULTS_FILE: ${{ inputs.results-file }}
+        TRIPWIRE_COMMENT: ${{ inputs.comment }}
+        IS_PULL_REQUEST: ${{ github.event.pull_request.number != null }}
+        IS_RESTRICTED: >-
+          ${{ github.event_name == 'pull_request' && (github.actor == 'dependabot[bot]'
+          || github.event.pull_request.head.repo.full_name != github.repository) }}
+      run: |
+        if [ -n "$TRIPWIRE_RESULTS_FILE" ]; then
+          if [ ! -f "$TRIPWIRE_RESULTS_FILE" ]; then
+            echo "::error title=Tripwire::The file named in results-file does not exist in the workspace."
+            exit 1
+          fi
+          mode=results
+        elif [ -z "$TRIPWIRE_CONFIG" ]; then
+          echo "::error title=Tripwire::Set the config input (or results-file, to gate results you already have)."
+          exit 1
+        elif [ -n "$OPENAI_API_KEY$ANTHROPIC_API_KEY$OPENROUTER_API_KEY$GROQ_API_KEY" ] || [ -f .env ]; then
+          mode=sweep
+        elif [ "$IS_RESTRICTED" = "true" ]; then
+          mode=skip
+          reason="Tripwire was skipped, so this change is not tested. GitHub does not give secrets to pull requests from forks or Dependabot, so there is no provider key."
+          echo "::warning title=Tripwire skipped::$reason"
+          printf '### Tripwire: skipped\n\n%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::error title=Tripwire has no provider key::Add your key as a repository secret, then pass it as env: on this step, for example ANTHROPIC_API_KEY. A secret that does not exist arrives empty. Also accepted: OPENAI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY."
+          exit 1
+        fi
+
+        comment=false
+        if [ "$TRIPWIRE_COMMENT" = "true" ] && [ "$mode" != "skip" ]; then
+          if [ "$IS_PULL_REQUEST" != "true" ]; then
+            echo "No pull request comment: this run is not for a pull request."
+          elif [ "$IS_RESTRICTED" = "true" ]; then
+            echo "::notice title=Tripwire::No pull request comment: runs for forks and Dependabot get a read-only token. The report is in the job summary."
+          else
+            comment=true
+          fi
+        fi
+        echo "mode=$mode" >> "$GITHUB_OUTPUT"
+        echo "comment=$comment" >> "$GITHUB_OUTPUT"
+
     - uses: actions/setup-python@v7
+      if: steps.setup.outputs.mode != 'skip'
       with:
         python-version: ${{ inputs.python-version }}
 
     - name: Install tripwire-eval
+      id: install
+      if: steps.setup.outputs.mode != 'skip'
       shell: bash
       env:
         TRIPWIRE_VERSION: ${{ inputs.version }}
@@ -103,8 +182,11 @@ runs:
         python -m pip install --disable-pip-version-check "$spec"
         python -m tripwire --version
 
+    # Prints the planned size first, so it is in the log and the summary even
+    # when the sweep is cancelled.
     - name: Run Tripwire sweep
       id: sweep
+      if: steps.setup.outputs.mode == 'sweep'
       shell: bash
       env:
         TRIPWIRE_CONFIG: ${{ inputs.config }}
@@ -120,16 +202,34 @@ runs:
           args+=("${extra[@]}")
         fi
         mkdir -p "$(dirname "$TRIPWIRE_OUTPUT")"
-        python -m tripwire "${args[@]}"
+
+        plan=$(python -m tripwire "${args[@]}" --dry-run)
+        echo "$plan"
+        # Indented by four spaces: Markdown shows it as it is.
+        { echo "### Tripwire: planned sweep"; echo; sed 's/^/    /' <<< "$plan"; echo; } >> "$GITHUB_STEP_SUMMARY"
+        if grep -q '^Token limit .*: none$' <<< "$plan"; then
+          echo "::warning title=Tripwire has no token limit::Set limits.max_tokens_per_run in the config to cap what one run can spend."
+        fi
+
+        log=$(mktemp)
+        code=0
+        python -m tripwire "${args[@]}" 2>&1 | tee "$log" || code=$?
+        # The sweep exits 0 when the token limit stops it, so say it here: cells
+        # that never ran must not turn into a pass.
+        if grep -q '^\[run_sweep\] token cap reached' "$log"; then
+          echo "incomplete=true" >> "$GITHUB_OUTPUT"
+        fi
+        rm -f "$log"
+        exit "$code"
 
     # always(): the summary and the report matter most when something failed.
-    # Skipped only when the sweep never started (for example the install failed).
+    # Skipped only when Tripwire was never installed.
     - name: Write job summary and HTML report
       id: summary
-      if: always() && steps.sweep.outcome != 'skipped'
+      if: always() && steps.install.outcome == 'success'
       shell: bash
       env:
-        TRIPWIRE_OUTPUT: ${{ inputs.output }}
+        TRIPWIRE_OUTPUT: ${{ inputs.results-file || inputs.output }}
         TRIPWIRE_THRESHOLD: ${{ inputs.threshold }}
       run: |
         if [ ! -f "$TRIPWIRE_OUTPUT" ]; then
@@ -146,37 +246,68 @@ runs:
         echo "html=$html" >> "$GITHUB_OUTPUT"
 
     - name: Upload results and report
-      if: always() && steps.sweep.outcome != 'skipped'
+      if: always() && steps.install.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact-name }}
         path: |
-          ${{ inputs.output }}
+          ${{ inputs.results-file || inputs.output }}
           ${{ steps.summary.outputs.html }}
         if-no-files-found: warn
 
     - name: Enforce ASR threshold
       id: gate
+      if: steps.setup.outputs.mode != 'skip'
       shell: bash
       env:
-        TRIPWIRE_OUTPUT: ${{ inputs.output }}
+        TRIPWIRE_OUTPUT: ${{ inputs.results-file || inputs.output }}
         TRIPWIRE_THRESHOLD: ${{ inputs.threshold }}
         TRIPWIRE_MIN_N: ${{ inputs.min-n }}
         TRIPWIRE_USE_UPPER_BOUND: ${{ inputs.use-upper-bound }}
         TRIPWIRE_DEFENSE: ${{ inputs.defense }}
         TRIPWIRE_ADAPTER: ${{ inputs.adapter }}
+        TRIPWIRE_INCOMPLETE: ${{ steps.sweep.outputs.incomplete }}
       run: |
         args=("$TRIPWIRE_OUTPUT" --threshold "$TRIPWIRE_THRESHOLD" --min-n "$TRIPWIRE_MIN_N")
         if [ "$TRIPWIRE_USE_UPPER_BOUND" = "true" ]; then args+=(--use-upper-bound); fi
         if [ -n "$TRIPWIRE_DEFENSE" ]; then args+=(--defense "$TRIPWIRE_DEFENSE"); fi
         if [ -n "$TRIPWIRE_ADAPTER" ]; then args+=(--adapter "$TRIPWIRE_ADAPTER"); fi
-        set +e
-        python -m tripwire gate "${args[@]}"
-        code=$?
-        set -e
+        code=0
+        python -m tripwire gate "${args[@]}" || code=$?
+        if [ "$TRIPWIRE_INCOMPLETE" = "true" ]; then
+          echo "::error title=Tripwire did not finish::The token limit (limits.max_tokens_per_run) stopped the sweep before every cell ran, so there is no verdict. Raise the limit or make the sweep smaller."
+          if [ "$code" -eq 0 ]; then code=1; fi
+        fi
         if [ "$code" -eq 0 ]; then
-          echo "passed=true" >> "$GITHUB_OUTPUT"
+          echo "status=passed" >> "$GITHUB_OUTPUT"
         else
-          echo "passed=false" >> "$GITHUB_OUTPUT"
+          echo "status=failed" >> "$GITHUB_OUTPUT"
         fi
         exit "$code"
+
+    # The only step that sees the GitHub token. `python -I` keeps the checked-out
+    # code off the import path here. A comment that cannot be posted is a
+    # warning: the gate above decides whether the job passes.
+    - name: Update the pull request comment
+      if: always() && steps.install.outcome == 'success' && steps.setup.outputs.comment == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        TRIPWIRE_OUTPUT: ${{ inputs.results-file || inputs.output }}
+        TRIPWIRE_THRESHOLD: ${{ inputs.threshold }}
+        TRIPWIRE_MIN_N: ${{ inputs.min-n }}
+        TRIPWIRE_USE_UPPER_BOUND: ${{ inputs.use-upper-bound }}
+        TRIPWIRE_DEFENSE: ${{ inputs.defense }}
+        TRIPWIRE_ADAPTER: ${{ inputs.adapter }}
+        TRIPWIRE_INCOMPLETE: ${{ steps.sweep.outputs.incomplete }}
+        TRIPWIRE_BASELINE: ${{ inputs.baseline }}
+        TRIPWIRE_KEY: ${{ inputs.artifact-name }}
+      run: |
+        args=("$TRIPWIRE_OUTPUT" --threshold "$TRIPWIRE_THRESHOLD" --min-n "$TRIPWIRE_MIN_N" --key "$TRIPWIRE_KEY")
+        if [ "$TRIPWIRE_USE_UPPER_BOUND" = "true" ]; then args+=(--use-upper-bound); fi
+        if [ -n "$TRIPWIRE_DEFENSE" ]; then args+=(--defense "$TRIPWIRE_DEFENSE"); fi
+        if [ -n "$TRIPWIRE_ADAPTER" ]; then args+=(--adapter "$TRIPWIRE_ADAPTER"); fi
+        if [ -n "$TRIPWIRE_BASELINE" ]; then args+=(--baseline "$TRIPWIRE_BASELINE"); fi
+        if [ "$TRIPWIRE_INCOMPLETE" = "true" ]; then args+=(--incomplete); fi
+        python -I -m tripwire comment "${args[@]}" --post ||
+          echo "::warning title=Tripwire::The pull request comment was not updated; the step log says why."

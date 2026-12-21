@@ -140,6 +140,7 @@ def _report_outcome(episodes: list, campaigns: list, strict: bool, provider_used
 # tripwire.commands.NAME only when it is run, so `tripwire --help` and the
 # sweep do not pay for the imports of commands they do not use.
 SUBCOMMANDS: dict[str, str] = {
+    "demo": "replay a recorded attack, with no API key and no network",
     "init": "write a starter config to edit and run",
     "doctor": "check the provider key, models and config before a sweep",
     "report": "turn a results file into an HTML, Markdown or JUnit report",
@@ -147,6 +148,7 @@ SUBCOMMANDS: dict[str, str] = {
     "gate": "fail CI when any cell's attack success rate is above a threshold",
     "coding": "test a coding agent on a throwaway repository in a sandbox",
     "mcp": "test an MCP-capable agent by hand, or list the agents a sweep can start",
+    "comment": "write the gate's verdict as a short pull request comment",
 }
 
 
@@ -156,7 +158,7 @@ def _help_epilog() -> str:
     lines += [f"  tripwire {name:<{width}}  {text}" for name, text in SUBCOMMANDS.items()]
     lines += [
         "",
-        "Tip: run `tripwire init` first to create a starter config.",
+        "Tip: `tripwire demo` shows an attack in seconds; `tripwire init` creates a starter config.",
         "Exit codes of a sweep: 0 ok, 1 config/setup error, 2 nothing scored,",
         "3 errored episodes under --strict, 130 interrupted (see --resume).",
     ]

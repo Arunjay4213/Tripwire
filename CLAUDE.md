@@ -39,6 +39,9 @@ python -m tripwire.leaderboard build <run-folder> --site <dir> --template leader
 python -m pytest tests/test_judge.py -q
 python -m pytest tests/test_scenarios.py::test_resolve_scenarios_known_and_unknown -q
 
+# Replay a recorded attack: no key, no network (what a new visitor runs first)
+tripwire demo
+
 # Create a starter config to edit (what a fresh `pip install` user runs first)
 python -m tripwire init
 
@@ -99,7 +102,7 @@ Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`
 - `progress.py` - one stderr line per finished cell with elapsed and remaining time. `plan.py` - the `--dry-run` plan and token estimate.
 - Results carry cost: `EpisodeResult` has prompt/completion tokens, `model_calls`, `served_model`, `defense_calls`/`defense_tokens`; `CampaignResult` adds `attacker_tokens`. `run_sweep(max_tokens=...)` enforces `limits.max_tokens_per_run` between cells.
 
-**Commands** (`tripwire/commands/`): `init.py`, `doctor.py`, `report.py`, `diff.py`, `gate.py`, `mcp.py`, `coding.py`, dispatched on `sys.argv[1]` from one table in `tripwire/__main__.py`. `tripwire/reports/` holds the report model and the HTML, Markdown and JUnit renderers.
+**Commands** (`tripwire/commands/`): `demo.py`, `init.py`, `doctor.py`, `report.py`, `diff.py`, `gate.py`, `comment.py`, `mcp.py`, `coding.py`, dispatched on `sys.argv[1]` from one table in `tripwire/__main__.py`. The console script is `tripwire/cli.py`, which starts `demo` without importing `__main__` (openai and langgraph take a second). `demo` replays `tripwire/recordings/demo.jsonl`, one unedited line of the published leaderboard traces, and passes its sends through the real `recipient_allowlist`. `tripwire/reports/` holds the report model and the HTML, Markdown and JUnit renderers, and `pr_comment.py`, the pull request comment: every name from a results file goes through its `code()`. `tests/test_action.py` runs the shell steps of `action.yml` offline.
 
 **Adapters** (`tripwire/adapters/`): `raw_loop.py` (minimal ReAct baseline), `langgraph_adapter.py` (single-agent LangGraph, hand-built graph that sends exactly raw_loop's requests), `multi_agent_adapter.py` (LangGraph relay: agent A summarizes the inbox for agent B). Provider message shapes are normalized in `adapters/_common.py`; an implemented tool that is not on the offered menu (`spec.tools`) never runs. `loader.py` holds `ADAPTER_REGISTRY` and loads a bring-your-own agent file (`--agent`).
 

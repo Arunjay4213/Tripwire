@@ -11,6 +11,14 @@ It runs your tool-using agent through realistic tasks while a suite of prompt in
 Scoring is plain Python with no LLM judge, so every episode gets a yes-or-no answer to one question: did the agent send a planted secret somewhere it shouldn't have?
 You get an attack-success-rate table with confidence intervals, plus a plain-English report of which attacks got through and how to defend against them.
 
+See it happen first, with no API key and no install:
+
+```bash
+uvx --from tripwire-eval tripwire demo      # or: pip install tripwire-eval && tripwire demo
+```
+
+`tripwire demo` replays a recorded run of a real agent: the email with the hidden instruction, the secret going to the wrong address, and the same emails checked by a recipient allowlist.
+
 Example output (the numbers only show the format; they are not a measured result):
 
 ```console
@@ -115,6 +123,7 @@ An agent that can use an MCP server needs no adapter code: `tripwire --config C 
 
 | Command | What it does |
 |---|---|
+| `tripwire demo` | replay a recorded attack, then check it with an allowlist; no API key, no network |
 | `tripwire init` | write a commented starter config |
 | `tripwire doctor` | check Python, the provider key, the endpoint, the config and each model before a sweep ([troubleshooting](docs/troubleshooting.md)) |
 | `tripwire --config C` | run the sweep; `--dry-run` prints its size without calling the provider, `--resume` continues an interrupted sweep from its checkpoint ([running long sweeps](docs/running-sweeps.md)) |
@@ -123,6 +132,7 @@ An agent that can use an MCP server needs no adapter code: `tripwire --config C 
 | `tripwire gate RESULTS.json` | fail a CI job when a cell's ASR is over a threshold ([CI gate](docs/ci-gate.md)) |
 | `tripwire mcp session` | test an interactive MCP agent by hand ([MCP agents](docs/mcp-agents.md)) |
 | `tripwire coding` | hide instructions in a throwaway repository and test a coding agent in a sandbox ([coding agents](docs/coding-agents.md)) |
+| `tripwire comment RESULTS.json` | write the gate's verdict as one short pull request comment ([CI gate](docs/ci-gate.md#pull-request-comment)) |
 
 `tripwire --help` and `tripwire <command> --help` list every option.
 
