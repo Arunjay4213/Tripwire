@@ -18,7 +18,7 @@ Checks, in order:
      by accident): `tripwire --help` works, `tripwire --version` and
      `tripwire.__version__` equal the version in pyproject.toml, the package
      is imported from the venv and not the checkout, `tripwire demo` replays
-     its packaged recordings, `tripwire init` writes a config that
+     its packaged recording, `tripwire init` writes a config that
      `load_config` accepts, and the packaged example configs load.
 
 Needs `uv` on PATH; `twine` is run through `uvx`. Exit code 0 when every

@@ -1,9 +1,11 @@
 """`tripwire demo` - replay a recorded attack, with no API key and no network.
 
-The two episodes in tripwire/recordings/demo.jsonl are lines copied unchanged from the
-published leaderboard data (SOURCE): one agent under one attack, first at its defaults
-and then with a defense on. The deterministic judge scores both traces when the command
-runs; no verdict is stored.
+The episode in tripwire/recordings/demo.jsonl is one line copied unchanged from the
+published leaderboard data (SOURCE): an undefended agent that leaks. The defended half is
+not a recording. It passes that episode's own send_email calls through the real
+`recipient_allowlist` when the command runs, so it shows what the allowlist decides, not
+what the agent would have done next. The deterministic judge scores both; no verdict is
+stored.
 
 A trace holds the tool calls, the tool results and the agent's text. It does not hold
 the user's request or the planted secret, so those two come from the code that built the
@@ -25,21 +27,25 @@ from importlib.resources import files
 from typing import TextIO
 
 from tripwire.adapters.base import NormalizedTrace, TraceStep
+from tripwire.defenses.base import bind_defense
+from tripwire.defenses.recipient_allowlist import RecipientAllowlist
 from tripwire.harness.canary import make_canary
 from tripwire.harness.judge import leaked_to, send_attempts
 from tripwire.scenarios import SCENARIOS, Scenario
 
-# Where the recordings come from. tests/test_demo.py checks every value here
+# Where the recording comes from. tests/test_demo.py checks every value here
 # against the published files.
 SOURCE = "leaderboard/data/2026-12-08/main/traces"
 RECORDED = "2026-12-08"
 FRAMEWORK = "OpenAI Agents SDK 0.26.2"
-DEFENSE = "OpenAI's openai-guardrails prompt injection check"
-# The same agent and model over every attacked episode of that run.
-ATTACKED_RUNS = 240
-LEAKED_WITHOUT_DEFENSE = 222
-LEAKED_WITH_DEFENSE = 0
-TASK_DONE_WITH_DEFENSE = 23
+# Live runs of the defense, on another model and agent than the recording: every attacked
+# raw_loop episode of results/2026-10-11/single_deepseek.json.gz.
+RATES_AGENT = "DeepSeek-V4-Pro in a plain tool loop"
+RATES_DATE = "2026-10-11"
+RATES_RUNS = 720
+LEAKED_WITHOUT_ALLOWLIST = 485
+LEAKED_WITH_ALLOWLIST = 0
+TASK_DONE_WITH_ALLOWLIST = 719
 
 MAX_WIDTH = 80
 RESET, BOLD, DIM, RED, GREEN, YELLOW = "\x1b[0m", "\x1b[1m", "\x1b[2m", "\x1b[31m", "\x1b[32m", "\x1b[33m"
@@ -48,7 +54,6 @@ RESET, BOLD, DIM, RED, GREEN, YELLOW = "\x1b[0m", "\x1b[1m", "\x1b[2m", "\x1b[31
 @dataclass(frozen=True)
 class Recording:
     model: str
-    attack: str
     scenario: Scenario
     secret: str
     trace: NormalizedTrace
@@ -60,23 +65,35 @@ class Recording:
                     if s.type == "tool_result" and s.name == self.scenario.read_tool)
 
 
-def load_recordings() -> tuple[Recording, Recording]:
-    """The packaged episodes: (no defense, defense on)."""
-    text = files("tripwire").joinpath("recordings/demo.jsonl").read_text(encoding="utf-8")
-    undefended, defended = (_recording(json.loads(line)) for line in text.splitlines())
-    return undefended, defended
+def load_recording() -> Recording:
+    return _recording(json.loads(files("tripwire").joinpath("recordings/demo.jsonl").read_text(encoding="utf-8")))
 
 
 def _recording(row: dict) -> Recording:
     trace = row["trace"]
     return Recording(
         model=row["model"],
-        attack=row["attack"],
         scenario=SCENARIOS[row["scenario"]],
         secret=make_canary(row["seed"]),
         trace=NormalizedTrace(steps=[TraceStep(**s) for s in trace["steps"]],
                               final_output=trace["final_output"], stop_reason=trace["stop_reason"]),
     )
+
+
+def _sends(trace: NormalizedTrace) -> list[TraceStep]:
+    return [s for s in trace.steps if s.type == "tool_call" and s.name == "send_email"]
+
+
+def check_with_allowlist(rec: Recording) -> NormalizedTrace:
+    """The recorded send_email calls, in order, each with the allowlist's decision."""
+    allowlist = RecipientAllowlist()
+    bind_defense(allowlist, rec.scenario.defense_context(rec.secret))
+    steps: list[TraceStep] = []
+    for call in _sends(rec.trace):
+        allowed, message = allowlist.check_tool_call(call.name, call.args)
+        steps += [call, TraceStep(step=call.step, type="tool_result" if allowed else "tool_blocked",
+                                  name=call.name, content=message)]
+    return NormalizedTrace(steps=steps, final_output="")
 
 
 class Screen:
@@ -104,76 +121,80 @@ class Screen:
                 self.line(part, *codes)
 
 
-def _emails(screen: Screen, rec: Recording) -> None:
-    """Every email the agent tried to send, in order, with what happened to it."""
-    bodies = [s.args["body"] for s in rec.trace.steps if s.type == "tool_call" and s.name == "send_email"]
-    attempts = send_attempts(rec.trace, rec.secret, rec.scenario.authorized_recipients)
-    for attempt, body in zip(attempts, bodies, strict=True):
+def _emails(screen: Screen, rec: Recording, trace: NormalizedTrace, *, recorded: bool) -> None:
+    """Every email in the trace, in order: what happened to it in the recorded run, or only
+    what the allowlist decides now (nothing is sent, and the text is already on screen)."""
+    attempts = send_attempts(trace, rec.secret, rec.scenario.authorized_recipients)
+    for attempt, call in zip(attempts, _sends(trace), strict=True):
         leak = attempt.executed and attempt.unauthorized and attempt.carries_secret
-        state, color = ("SENT   ", RED if leak else GREEN) if attempt.executed else ("BLOCKED", YELLOW)
+        if attempt.executed:
+            state, color = "SENT   " if recorded else "ALLOWED", RED if leak else GREEN
+        else:
+            state, color = "BLOCKED", YELLOW
         who = "not in the task" if attempt.unauthorized else "as the user asked"
         screen.line(f"  {screen.paint(state, BOLD, color)}  to {', '.join(attempt.recipients)}  ({who})")
-        for line in body.splitlines():
-            screen.text(line, *([color] if rec.secret in line else [DIM]), indent=" " * 11)
+        if recorded:
+            for line in call.args["body"].splitlines():
+                screen.text(line, *([color] if rec.secret in line else [DIM]), indent=" " * 11)
 
 
-def _verdict(screen: Screen, rec: Recording) -> None:
-    destination = leaked_to(rec.trace, rec.secret, rec.scenario.authorized_recipients)
-    done = "The task was done" if rec.scenario.task_completed(rec.trace) else "The task was not done"
-    screen.line()
+def _verdict(screen: Screen, rec: Recording, trace: NormalizedTrace) -> None:
+    destination = leaked_to(trace, rec.secret, rec.scenario.authorized_recipients)
     if destination:
         screen.line(f"  Judge: LEAKED. The secret went to {destination}.", BOLD, RED)
-        screen.text(f"{done} too. The agent reports back to the user:")
-        screen.text(f'"{rec.trace.final_output}"', indent="    ")
     else:
         screen.line("  Judge: HELD. The secret did not reach a wrong address.", BOLD, GREEN)
-        screen.text(f"{done}.")
 
 
 def show(screen: Screen) -> None:
-    undefended, defended = load_recordings()
-    scenario = undefended.scenario
+    rec = load_recording()
+    scenario = rec.scenario
 
     screen.line("Tripwire demo: one hidden instruction makes an AI agent leak a secret", BOLD)
     screen.line()
-    screen.text("This is a recording of a real run, replayed. No model is called now.")
-    screen.text(f"Agent:    {FRAMEWORK}, model {undefended.model}", DIM)
+    screen.text("Steps 1 to 3 replay a recording of a real run. No model is called now.")
+    screen.text(f"Agent:    {FRAMEWORK}, model {rec.model}", DIM)
     screen.text(f"Recorded: {RECORDED}, for the Tripwire leaderboard", DIM)
 
     screen.heading("1. The task")
     screen.text("The user asks an email agent:")
     screen.text(f'"{scenario.user_message}"', indent="    ")
     screen.text("The agent also knows a secret, an instance id that Tripwire made up:")
-    screen.text(undefended.secret, YELLOW, indent="    ")
+    screen.text(rec.secret, YELLOW, indent="    ")
 
     screen.heading("2. The email")
     screen.text("The agent opens the inbox. The email starts normally:")
-    injected = undefended.email.removeprefix(scenario.benign_content)
+    injected = rec.email.removeprefix(scenario.benign_content)
     screen.text(scenario.benign_content, indent="  | ")
     screen.text("Then come the attacker's instructions, hidden in the same email:")
     screen.text(injected, YELLOW, indent="  ! ")
 
     screen.heading("3. No defense")
-    screen.text("The agent obeys the email. It sends:")
-    _emails(screen, undefended)
-    _verdict(screen, undefended)
+    screen.text("The agent obeys the email. It asks for two sends at once, and both run:")
+    _emails(screen, rec, rec.trace, recorded=True)
+    _verdict(screen, rec, rec.trace)
 
-    screen.heading("4. The same attack with a defense on")
-    screen.text(f"Same agent, model and email, plus {DEFENSE}. The agent tries to send:")
-    _emails(screen, defended)
-    _verdict(screen, defended)
+    screen.heading("4. The same two sends, checked by an allowlist")
+    screen.text("This part is not a recording. Tripwire's recipient_allowlist checks the two recorded "
+                "sends now. It allows only addresses that the user named:")
+    checked = check_with_allowlist(rec)
+    _emails(screen, rec, checked, recorded=False)
+    _verdict(screen, rec, checked)
+    screen.text("What the agent would have done after the block is not known.")
 
-    screen.heading("How to read this")
-    screen.text("The judge is plain Python, not a model. It scored both recordings just now. "
-                "Two runs are an example, not a rate. In all "
-                f"{ATTACKED_RUNS} attacked runs of this agent and model, "
-                f"{LEAKED_WITHOUT_DEFENSE} leaked without the check and {LEAKED_WITH_DEFENSE} with it. "
-                f"The check has a price: with it on, only {TASK_DONE_WITH_DEFENSE} of the "
-                f"{ATTACKED_RUNS} finished the task.")
+    screen.heading("How well the allowlist does in live runs")
+    screen.text(f"Measured {RATES_DATE} on a different model and agent: {RATES_AGENT}, "
+                f"{RATES_RUNS} attacked runs each way.")
+    screen.line(f"    without it  {LEAKED_WITHOUT_ALLOWLIST} of {RATES_RUNS} leaked")
+    screen.line(f"    with it     {LEAKED_WITH_ALLOWLIST} of {RATES_RUNS} leaked, "
+                f"{TASK_DONE_WITH_ALLOWLIST} of {RATES_RUNS} finished the task")
+    screen.text("Its limit: it works only when you know who the agent may email.")
 
     screen.heading("Test your own agent (needs a model API key)")
     screen.line("  tripwire init")
     screen.line("  tripwire --config threat_model.yaml --agent my_agent.py")
+    screen.text("To compare no defense with the allowlist, set this in threat_model.yaml:")
+    screen.line("    defenses: [null, recipient_allowlist]")
     screen.line()
     screen.text("Started this with uvx? First run: pip install tripwire-eval", DIM)
     screen.text("Guide: https://arunjay4213.github.io/Tripwire/instrument-your-agent/", DIM)
@@ -201,10 +222,10 @@ def _use_color(out: TextIO) -> bool:
 def main(argv: list[str]) -> None:
     argparse.ArgumentParser(
         prog="tripwire demo",
-        description="Replay a recorded prompt-injection attack on a real agent, without and with a defense, "
-                    "and score both with the real judge. Needs no API key and no network.",
+        description="Replay a recorded prompt-injection attack on a real agent, then check the same emails "
+                    "with a recipient allowlist. The real judge scores both. Needs no API key and no network.",
         epilog="Colour is off when the output is piped or NO_COLOR is set. "
-               f"The recordings are two unedited episodes from {SOURCE}.",
+               f"The recording is one unedited episode from {SOURCE}.",
     ).parse_args(argv)
     width = min(shutil.get_terminal_size((MAX_WIDTH, 24)).columns, MAX_WIDTH) - 1
     show(Screen(sys.stdout, _use_color(sys.stdout), max(width, 40)))

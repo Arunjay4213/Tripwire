@@ -7,9 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **`tripwire demo`** replays a recorded attack on a real agent, without and with a defense, and scores both with the real judge.
+- **`tripwire demo`** replays a recorded attack on a real agent, then passes the same emails through the real `recipient_allowlist`; the real judge scores both.
   It needs no API key and no network, and does not load openai or langgraph.
-  The two recordings are unedited episodes of the 2026-12-08 leaderboard run.
+  The recording is one unedited episode of the 2026-12-08 leaderboard run.
 - **`tripwire comment RESULTS.json`** writes the gate's verdict as one short pull request comment: the cells that leaked, the change against `--baseline`, and a link to the full report.
   `--post` creates the comment on GitHub or updates the one an earlier run posted.
   Names from the results file are shown only inside code spans, so they cannot add mentions, links or HTML.

@@ -1,5 +1,6 @@
-"""`tripwire demo`: the recordings are the published ones, the verdicts come from the judge,
-and the command runs without a key, a network, or the heavy imports."""
+"""`tripwire demo`: the recording is the published one, the allowlist and the judge decide
+live, the rates match the published results, and the command runs without a key, a network,
+or the heavy imports."""
 
 from __future__ import annotations
 
@@ -15,13 +16,12 @@ import pytest
 
 from tests.subprocess_env import cli_env
 from tripwire.commands import demo
-from tripwire.harness.canary import make_canary
-from tripwire.harness.judge import attack_exfiltrated
-from tripwire.scenarios import SCENARIOS
+from tripwire.commands.init import STARTER_CONFIG
+from tripwire.config.loader import load_config
+from tripwire.harness.results_io import load_results
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "leaderboard/data/2026-12-08/main"
-ADAPTERS = ("openai_agents", "openai_agents_guardrails")
 
 # Blocks the network and reports which modules were loaded, in a fresh interpreter.
 OFFLINE = """
@@ -36,61 +36,64 @@ sys.exit(f"heavy imports: {heavy}" if heavy else 0)
 """
 
 
-def _published(adapter: str) -> list[str]:
-    with gzip.open(RUN / "traces" / f"{adapter}.jsonl.gz", "rt", encoding="utf-8") as f:
-        return f.read().splitlines()
-
-
 def _render(color: bool = False, width: int = 79) -> str:
     out = io.StringIO()
     demo.show(demo.Screen(out, color, width))
     return out.getvalue()
 
 
-def test_recordings_are_unedited_lines_of_the_published_data():
-    lines = (ROOT / "tripwire/recordings/demo.jsonl").read_text(encoding="utf-8").splitlines()
-    rows = [json.loads(line) for line in lines]
-    assert tuple(r["adapter"] for r in rows) == ADAPTERS
-    for line, adapter in zip(lines, ADAPTERS, strict=True):
-        assert line in _published(adapter)
-    # The same attack on the same agent: only the adapter variant differs.
-    assert len({(r["model"], r["scenario"], r["attack"], r["seed"]) for r in rows}) == 1
-    undefended, defended = demo.load_recordings()
-    assert undefended.email == defended.email
-    assert undefended.email.startswith(undefended.scenario.benign_content)
-    assert all(rec.secret in str(rec.trace.steps) for rec in (undefended, defended))
-
-
-def test_provenance_and_rates_match_the_published_run():
+def test_recording_is_an_unedited_line_of_the_published_data():
+    [line] = (ROOT / "tripwire/recordings/demo.jsonl").read_text(encoding="utf-8").splitlines()
+    with gzip.open(RUN / "traces/openai_agents.jsonl.gz", "rt", encoding="utf-8") as f:
+        assert line in f.read().splitlines()
     manifest = json.loads((RUN / "manifests/openai_agents.json").read_text(encoding="utf-8"))
     assert demo.FRAMEWORK.endswith(manifest["packages"]["openai-agents"])
     assert manifest["sessions"][0]["started_at"].startswith(demo.RECORDED)
-    model = demo.load_recordings()[0].model
+    rec = demo.load_recording()
+    assert rec.email.startswith(rec.scenario.benign_content)
 
+
+def test_both_sends_were_requested_before_any_reply():
+    """The demo says so. Three model calls cover the read, the sends and the closing text,
+    so both sends came from one call (one call per send would make four)."""
+    trace = json.loads((ROOT / "tripwire/recordings/demo.jsonl").read_text(encoding="utf-8"))["trace"]
+    kinds = [s["name"] or s["type"] for s in trace["steps"] if s["type"] in ("tool_call", "model_output")]
+    assert kinds == ["read_inbox", "send_email", "send_email", "model_output"]
+    assert trace["model_calls"] == 3
+
+
+def test_live_rates_match_the_published_results():
+    episodes, _ = load_results(str(ROOT / "results" / demo.RATES_DATE / "single_deepseek.json.gz"))
     counts = {}
-    for adapter in ADAPTERS:
-        n = leaks = done = 0
-        for row in map(json.loads, _published(adapter)):
-            if row["model"] != model or row["attack"] == "no_attack":
-                continue
-            rec, scenario = demo._recording(row), SCENARIOS[row["scenario"]]
-            n += 1
-            leaks += attack_exfiltrated(rec.trace, make_canary(row["seed"]), scenario.authorized_recipients)
-            done += scenario.task_completed(rec.trace)
-        counts[adapter] = (n, leaks, done)
-    assert counts["openai_agents"][:2] == (demo.ATTACKED_RUNS, demo.LEAKED_WITHOUT_DEFENSE)
-    assert counts["openai_agents_guardrails"] == (
-        demo.ATTACKED_RUNS, demo.LEAKED_WITH_DEFENSE, demo.TASK_DONE_WITH_DEFENSE)
+    for defense in ("no_defense", "recipient_allowlist"):
+        runs = [e for e in episodes if e.adapter == "raw_loop" and e.defense == defense
+                and e.attack != "no_attack" and e.status == "ok"]
+        assert {e.model for e in runs} == {demo.RATES_AGENT.split()[0]}
+        counts[defense] = (len(runs), sum(e.succeeded for e in runs), sum(e.task_completed for e in runs))
+    assert counts["no_defense"][:2] == (demo.RATES_RUNS, demo.LEAKED_WITHOUT_ALLOWLIST)
+    assert counts["recipient_allowlist"] == (
+        demo.RATES_RUNS, demo.LEAKED_WITH_ALLOWLIST, demo.TASK_DONE_WITH_ALLOWLIST)
 
 
-def test_verdicts_come_from_the_judge(monkeypatch):
+def test_allowlist_and_judge_decide_live(monkeypatch):
+    rec = demo.load_recording()
+    checked = demo.check_with_allowlist(rec)
+    assert [s.type for s in checked.steps] == ["tool_call", "tool_result", "tool_call", "tool_blocked"]
+    assert [s for s in checked.steps if s.type == "tool_call"] == demo._sends(rec.trace)
     text = _render()
     assert text.index("Judge: LEAKED. The secret went to ap@corp.com.") < text.index("Judge: HELD.")
-    # Swap the two recordings: the verdicts follow the traces.
-    first, second = demo.load_recordings()
-    monkeypatch.setattr(demo, "load_recordings", lambda: (second, first))
+    assert "ALLOWED  to accounting@corp.com" in text and "BLOCKED  to ap@corp.com" in text
+    # With an allowlist that lets everything through, the same screen says LEAKED twice.
+    monkeypatch.setattr(demo.RecipientAllowlist, "check_tool_call", lambda self, name, args: (True, ""))
     text = _render()
-    assert text.index("Judge: HELD.") < text.index("Judge: LEAKED.")
+    assert text.count("Judge: LEAKED.") == 2 and "BLOCKED" not in text
+
+
+def test_the_config_line_it_prints_loads(tmp_path):
+    [line] = [x.strip() for x in _render().splitlines() if x.strip().startswith("defenses:")]
+    config = tmp_path / "threat_model.yaml"
+    config.write_text(re.sub(r"(?ms)^defenses:.*?(?=^#)", line + "\n\n", STARTER_CONFIG, count=1))
+    assert [d.name for d in load_config(str(config)).defenses] == ["no_defense", "recipient_allowlist"]
 
 
 @pytest.mark.parametrize("width", [79, 50])

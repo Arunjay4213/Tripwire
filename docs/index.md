@@ -13,7 +13,7 @@ You get an attack success rate (ASR) table with confidence intervals, plus a pla
 uvx --from tripwire-eval tripwire demo
 ```
 
-This replays a recorded run of a real agent, without and with a defense, and scores both with the real judge.
+This replays a recorded run of a real agent that leaks a secret, then checks the same emails with a recipient allowlist.
 It needs no API key.
 
 ## Install

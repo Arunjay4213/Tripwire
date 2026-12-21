@@ -17,7 +17,7 @@ See it happen first, with no API key and no install:
 uvx --from tripwire-eval tripwire demo      # or: pip install tripwire-eval && tripwire demo
 ```
 
-`tripwire demo` replays a recorded run of a real agent: the email with the hidden instruction, the secret going to the wrong address, and the same attack blocked by a defense.
+`tripwire demo` replays a recorded run of a real agent: the email with the hidden instruction, the secret going to the wrong address, and the same emails checked by a recipient allowlist.
 
 Example output (the numbers only show the format; they are not a measured result):
 
@@ -121,7 +121,7 @@ Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument
 
 | Command | What it does |
 |---|---|
-| `tripwire demo` | replay a recorded attack and its defense; no API key, no network |
+| `tripwire demo` | replay a recorded attack, then check it with an allowlist; no API key, no network |
 | `tripwire init` | write a commented starter config |
 | `tripwire doctor` | check Python, the provider key, the endpoint, the config and each model before a sweep ([troubleshooting](docs/troubleshooting.md)) |
 | `tripwire --config C` | run the sweep; `--dry-run` prints its size without calling the provider, `--resume` continues an interrupted sweep from its checkpoint ([running long sweeps](docs/running-sweeps.md)) |
