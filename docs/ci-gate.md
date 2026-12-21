@@ -82,7 +82,7 @@ Codes 3 and 4 are not used, because they already mean something else in Tripwire
 ## Use the GitHub Action
 
 This repository is a composite action.
-It installs `tripwire-eval`, runs the sweep, writes the report to the job summary, uploads the results file and an HTML report as an artifact, and then runs the gate.
+It installs `tripwire-eval`, prints the planned size of the sweep, runs it, writes the report to the job summary, uploads the results file and an HTML report as an artifact, runs the gate, and can keep one comment on the pull request up to date.
 Copy this file to `.github/workflows/tripwire.yml` in your repository:
 
 ```yaml
@@ -93,6 +93,11 @@ on:
   push:
     branches: [main]
 
+# A new push cancels the run it replaces, so you do not pay for both.
+concurrency:
+  group: tripwire-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -100,14 +105,17 @@ jobs:
   injection-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write                     # only for the comment; leave out without it
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Tripwire eval gate
         id: tripwire
-        uses: Arunjay4213/Tripwire@v0.4.0
+        uses: Arunjay4213/Tripwire@v0.5.0
         with:
           config: tripwire/threat_model.yaml
           agent: tripwire/my_agent.py          # leave out to test the adapters in the config
@@ -115,32 +123,38 @@ jobs:
           threshold: "0.1"
           min-n: "15"
           use-upper-bound: "false"
-          version: "0.4.0"                     # pin the tripwire-eval version
+          comment: "true"
+          baseline: tripwire/baseline.json     # leave out when you have none yet
+          version: "0.5.0"                     # pin the tripwire-eval version
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
       - name: Show the outcome
         if: always()
         env:
-          PASSED: ${{ steps.tripwire.outputs.passed }}
+          STATUS: ${{ steps.tripwire.outputs.status }}
           RESULTS: ${{ steps.tripwire.outputs.results }}
-        run: echo "gate passed: $PASSED, results in $RESULTS"
+        run: echo "gate $STATUS, results in $RESULTS"
 ```
 
 The action does not check out your code, so `actions/checkout` must run first.
-Paths in `config`, `agent` and `output` are relative to the repository root.
+Paths in `config`, `agent`, `baseline`, `results-file` and `output` are relative to the repository root.
+The inputs `comment`, `baseline` and `results-file` and the output `status` need v0.5.0 or later, for both the action and `version`.
 
 ### Inputs
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `config` | required | Path to the Tripwire config. |
+| `config` | empty | Path to the Tripwire config. Required unless `results-file` is set. |
+| `results-file` | empty | Gate this existing results file instead of running a sweep. `config`, `agent`, `extra-args` and `output` are then ignored. |
 | `agent` | empty | Path to your own agent file, passed as `--agent`. Empty runs the adapters named in the config. |
 | `threshold` | `0.5` | Passed to `tripwire gate --threshold`, and to the report so both name the same cells. |
 | `min-n` | `1` | Passed to `--min-n`. |
 | `use-upper-bound` | `false` | `true` adds `--use-upper-bound`. |
 | `defense` | empty | Passed to `--defense` when set. |
 | `adapter` | empty | Passed to `--adapter` when set. |
+| `comment` | `false` | `true` creates or updates one pull request comment. Needs `pull-requests: write`. |
+| `baseline` | empty | An earlier results file that the comment compares this run with. |
 | `extra-args` | empty | Extra sweep arguments, split on spaces with no quoting, for example `--concurrency 4 --strict`. |
 | `output` | `results/results.json` | Where the sweep writes its results. |
 | `artifact-name` | `tripwire-results` | Name of the uploaded artifact. Change it when the action runs more than once in a workflow, for example in a matrix. |
@@ -152,6 +166,7 @@ Paths in `config`, `agent` and `output` are relative to the repository root.
 | Output | Meaning |
 | --- | --- |
 | `results` | Path of the results file. |
+| `status` | `passed`, `failed` (the gate failed or could not run) or `skipped` (see [Pull requests from forks](#pull-requests-from-forks)). |
 | `passed` | `true` when the gate passed, `false` when it failed or did not run. |
 
 ### Provider keys
@@ -166,6 +181,83 @@ Pin `version` so the install step always fetches the same release.
 If you want the key kept away from the install step, use the workflow without the action below, where each step gets only the variables it needs.
 
 Every input reaches the shell through an `env:` variable and is quoted there, never pasted into the script text, so an input value cannot run commands.
+
+When no key is set, the action stops before it installs anything and says which variables it looks for.
+It checks only whether a key is there and never prints one.
+
+### Cost guard
+
+The action runs the sweep's `--dry-run` first and puts the plan in the log and the job summary: cells, episodes, the most model calls the sweep can make, and the token limit.
+Set the limit in the config; without one the action shows a warning.
+
+```yaml
+limits:
+  max_tokens_per_run: 500000
+```
+
+The limit is checked between cells, so a run can go over it by the cells in flight.
+When the limit stops a sweep early, the job fails and the comment says that the run did not finish, because the cells that never ran were not tested.
+
+### Gate results you already have
+
+Set `results-file` to gate a file that is already in the workspace, for example one you committed or one that an earlier job made.
+No sweep runs, no model is called and no key is needed.
+
+```yaml
+      - uses: Arunjay4213/Tripwire@v0.5.0
+        with:
+          results-file: tripwire/results.json
+          threshold: "0.1"
+          version: "0.5.0"
+```
+
+A committed results file says nothing about code that changed after it was made, so run the sweep again when the agent changes.
+
+### Pull request comment
+
+With `comment: "true"`, a run for a pull request writes one comment and later runs update it.
+It has the verdict, the cells that leaked or failed (at most 10), the change against the baseline, and a link to the run page with the full report.
+
+The job needs `pull-requests: write`, and nothing else beyond `contents: read`.
+Only the step that posts the comment receives the token.
+If the comment cannot be posted, the step shows a warning, and the gate alone decides whether the job passes.
+
+For the comparison, commit a results file from your main branch and name it in `baseline`.
+The comment counts the cells that changed significantly, by the same test as [`tripwire diff`](diff.md), and lists the ones that got worse.
+The comparison never changes the verdict.
+
+Names in a results file come from the pull request's own config and agent, so the comment does not trust them.
+Each one is shown in a code span that it cannot close, where GitHub does not act on mentions, links, images or HTML.
+Error messages and trace text are left out, because they can hold attack text or part of a key.
+The action updates only a comment that `github-actions[bot]` wrote, so nobody can prepare a comment for it to take over.
+When the action runs more than once on a pull request, give each run its own `artifact-name`; each name has its own comment.
+
+The agent file runs in the same job as the comment, so on a branch in your own repository it can use what the job can use, including the provider key.
+That is true of any CI job that runs the code of a branch: give write access only to people you trust.
+
+You can make the same comment without the action:
+
+```bash
+tripwire comment results/results.json --threshold 0.1 --baseline tripwire/baseline.json          # print it
+tripwire comment results/results.json --threshold 0.1 --baseline tripwire/baseline.json --post   # in a workflow
+```
+
+`--post` reads `GITHUB_TOKEN`, which you set with `env:` on that step.
+
+### Pull requests from forks
+
+GitHub gives a `pull_request` run for a fork, or for Dependabot, no secrets and a read-only token.
+So the action cannot run a sweep or post a comment there.
+It skips the sweep, says so in a warning and in the job summary, and sets `status` to `skipped`.
+The job itself stays green, so a green check on a fork's pull request does not mean the change was tested.
+With `results-file` the gate still runs, and only the comment is left out.
+
+To test a fork's change, read it first, then push it to a branch in your own repository.
+
+Do not switch the workflow to `pull_request_target` to get around this.
+That event runs with your secrets and a token that can write, and it is safe only while the job runs no code from the pull request.
+Tripwire has to run that code: the agent file, and everything it imports, is what is being tested.
+A workflow that checks out the pull request's code under `pull_request_target` lets anyone who opens a pull request run commands next to your provider key and change your repository.
 
 ## Without the action
 

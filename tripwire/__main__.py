@@ -144,6 +144,7 @@ SUBCOMMANDS: dict[str, str] = {
     "report": "turn a results file into an HTML, Markdown or JUnit report",
     "diff": "compare two results files and show which cells really changed",
     "gate": "fail CI when any cell's attack success rate is above a threshold",
+    "comment": "write the gate's verdict as a short pull request comment",
 }
 
 
