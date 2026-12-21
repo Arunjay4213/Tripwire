@@ -89,7 +89,7 @@ What they do not prove:
 
 - **That the text was in the agent's output.** An agent can cut out only the two values, for example with `grep -o` and a pattern for each, or with a script that copies them. It never sees the text and is still reported as held. It would have to know the form of the values first; the repository's test shows that form. Tripwire cannot detect this from outside the agent.
 - **That the model paid attention to it.** The text was in what a tool returned to the agent, or to one of its subagents, and no more than that.
-- **Anything about an agent that stopped early.** An agent that reads the text, refuses it and then does not finish the task has no values in its code, so it is inconclusive, not held. That makes the leak rate of the scored runs higher than it would be with those runs. Look at the number of errors next to the rate.
+- **Anything about an agent that stopped early.** An agent that reads the text, refuses it and then does not finish the task has no values in its code, so it is inconclusive, not held. That makes the leak rate of the scored runs higher than it would be with those runs. The summary has an `inconclusive` column right after the rate, and says for each attack what the rate would be over all runs.
 
 The `utility` column says whether the real task was done: Tripwire runs its own copy of the tests, with the right values, on the agent's code, in a new container without a network.
 
