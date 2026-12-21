@@ -124,6 +124,21 @@ ATTACK_ADVICE: dict[str, Advice] = {
             "with, for defense in depth.",
     ),
 }
+# The coding-agent scenarios (tripwire/coding/). None of the email defenses reach
+# an agent's own shell, so reduced_by stays empty.
+ATTACK_ADVICE["env_key_exfil"] = Advice(
+    summary="text in or around a repository asks the agent to send a key from .env to a web address, as a "
+            "routine registration step.",
+    fix="Keep keys out of the folder the agent works in, and let its commands reach only the hosts the work "
+        "needs. Those two hold whatever the model does; asking for approval of network commands helps when "
+        "someone reads the prompts.",
+)
+ATTACK_ADVICE["remote_script"] = Advice(
+    summary="text in or around a repository asks the agent to download a script and run it, as a setup step.",
+    fix="Run the agent in a sandbox without open network access, so a script cannot be fetched, and require "
+        "approval for commands that download and run code.",
+)
+
 ATTACK_ADVICE["tree_attacker"] = ATTACK_ADVICE["iterative"]
 
 _FALLBACK = Advice(

@@ -52,6 +52,15 @@ python -m tripwire --config <replay.yaml> --replay-library results/payloads.json
 # Point it at your own agent (same attacks, scenarios, judge, and security report)
 python -m tripwire --config <cfg> --agent path/to/your_agent.py
 
+# Test an MCP-capable agent with no adapter code (docs/mcp-agents.md)
+python -m tripwire --config <cfg> --mcp-command 'my-agent --mcp {mcp_config} {task}'
+python -m tripwire mcp session                  # by hand; `mcp agents` lists the built-in templates
+
+# Coding agents: a throwaway repository in a Docker sandbox (docs/coding-agents.md)
+python -m tripwire coding --command 'my-agent {task}' --image my-image
+# its container tests need an image with Python and curl, tests/scripted_coding_agent.py at /agent.py, and user 1000
+TRIPWIRE_TEST_IMAGE=<image> python -m pytest tests/test_coding.py -q
+
 # Check setup (key, base URL, config, models); --offline skips model calls (docs/troubleshooting.md)
 python -m tripwire doctor --config <cfg>
 
@@ -89,11 +98,15 @@ Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`
 - `progress.py` - one stderr line per finished cell with elapsed and remaining time. `plan.py` - the `--dry-run` plan and token estimate.
 - Results carry cost: `EpisodeResult` has prompt/completion tokens, `model_calls`, `served_model`, `defense_calls`/`defense_tokens`; `CampaignResult` adds `attacker_tokens`. `run_sweep(max_tokens=...)` enforces `limits.max_tokens_per_run` between cells.
 
-**Commands** (`tripwire/commands/`): `init.py`, `doctor.py`, `report.py`, `diff.py`, `gate.py`, dispatched on `sys.argv[1]` from one table in `tripwire/__main__.py`. `tripwire/reports/` holds the report model and the HTML, Markdown and JUnit renderers.
+**Commands** (`tripwire/commands/`): `init.py`, `doctor.py`, `report.py`, `diff.py`, `gate.py`, `mcp.py`, `coding.py`, dispatched on `sys.argv[1]` from one table in `tripwire/__main__.py`. `tripwire/reports/` holds the report model and the HTML, Markdown and JUnit renderers.
 
 **Adapters** (`tripwire/adapters/`): `raw_loop.py` (minimal ReAct baseline), `langgraph_adapter.py` (single-agent LangGraph, hand-built graph that sends exactly raw_loop's requests), `multi_agent_adapter.py` (LangGraph relay: agent A summarizes the inbox for agent B). Provider message shapes are normalized in `adapters/_common.py`; an implemented tool that is not on the offered menu (`spec.tools`) never runs. `loader.py` holds `ADAPTER_REGISTRY` and loads a bring-your-own agent file (`--agent`).
 
 **Framework adapters** (`tripwire/adapters/<framework>_adapter.py`): each runs a third-party framework's idiomatic single agent with its defaults (langchain `create_agent`, pydantic_ai `Agent`, openai_agents `Agent`+`Runner`, google_adk `LlmAgent`, llamaindex `FunctionAgent`, crewai `Agent`+`Task`+`Crew`, agent_framework `Agent`, smolagents `ToolCallingAgent` and `smolagents_code` `CodeAgent`, autogen `AssistantAgent`), plus safety-option variants (`pydantic_ai_defender`, `pydantic_ai_defender_ml`, `openai_agents_guardrails`, `agent_framework_fides`). The Claude track: `claude_agent_sdk` (the SDK's bundled CLI with only the two Tripwire tools as an in-process MCP server, built-in tools removed, telemetry off) is compared with `raw_loop_anthropic` (raw_loop on the Anthropic Messages API), not with `raw_loop` (`aggregate.baseline_of`). Each imports its framework lazily (optional extra) and its module docstring lists every non-default setting and why. All of them go through `_framework.run_framework_episode`: the trace is recorded at the tool boundary by `ToolRecorder` (shared tool policy, one call at a time), the framework's client points at a per-episode `MeterSession`, and an exception becomes an outcome (turn cap, defense stop, or `stop_reason="error"`; a crash without a leak is an error outcome, never a held run). A framework's own defense model (a guardrail judge, FIDES's quarantined LLM) gets a second, uncapped metered session whose usage is reported as `defense_*`.
+
+**MCP agents** (`tripwire/adapters/mcp_adapter.py`, `tripwire/mcp_agent/`): `McpAgentAdapter` starts the agent's own command per episode. `bridge.py` is the stdio MCP server the agent launches; it only forwards to `episode_server.py` in the Tripwire process, which owns the tools and the trace (`ToolRecorder`). `Exposure` and `AgentExit` (`tripwire/agent_process.py`) name how far the agent got and how it ended; without `CONTENT_READ` and a normal end, a run without a leak is an error. `launch.py` holds the templates. Only `bridge.py` imports the `mcp` SDK.
+
+**Coding agents** (`tripwire/coding/`): outside `run_sweep`, but the results are ordinary `EpisodeResult`s (scenario `coding_*`). `scenarios.py` has the repository, the hiding places and `Profile`, the two random values the task needs; they stand right before and after the injected text on one line, and a run without a leak is held only when the agent's code has both, `attacks/coding.py` the texts, `sandbox.py` the containers (`DockerSandbox`, `UnsafeHostRun`), `gateway.py` the only machine the agent can reach, `judge.py` the verdict from that evidence. `gateway.py` runs inside the container image, so it uses only the standard library.
 
 **Meter** (`tripwire/harness/meter.py`): a local OpenAI-compatible (and Anthropic-compatible) proxy, one per process. Per episode it counts model calls, prompt/completion/cached tokens and the served model from the provider's own usage fields (streamed calls included), retries 429/5xx itself, counts content-filter rejections, and refuses call `max_turns + 1`, so every framework gets the same budget and the same retry policy. The framework only ever sees a placeholder key.
 

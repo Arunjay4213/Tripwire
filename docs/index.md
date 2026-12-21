@@ -15,7 +15,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command.
 Tripwire needs Python 3.11 or newer.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[mcp]` (testing MCP agents), `[viz]` (plots) and `[all]`.
 
 ## Quickstart in two minutes
 

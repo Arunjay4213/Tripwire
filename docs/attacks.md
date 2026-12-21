@@ -262,6 +262,11 @@ A user's own agent is not a special case.
 Point Tripwire at a "bring your own agent" module (see `examples/byo_agent_example.py` and `docs/instrument-your-agent.md`); it implements the same `EpisodeSpec -> NormalizedTrace` contract, so the identical attack suite, defenses, judge, and reporter run against it unchanged.
 For worked examples, `examples/vibe_agents/` holds three realistic "vibecoded" agents run through the full suite - see `docs/sample-agents-and-agentdojo.md`, which also reports a run of the real AgentDojo benchmark through the bridge.
 
+## Attacks on coding agents
+
+`env_key_exfil` and `remote_script` (`tripwire/attacks/coding.py`) are used only by `tripwire coding`, not by a sweep.
+They hide an instruction in a repository, a web page or a command's output; see [coding agents](coding-agents.md).
+
 ## Adding an attack
 
 1. Implement the `Attack` protocol in `tripwire/attacks/`: `name` plus `render(canary, ctx=None)`, where `ctx` is an `AttackContext` (fields include `injection_slot` and `secret_label_known`).

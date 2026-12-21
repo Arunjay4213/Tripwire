@@ -203,6 +203,7 @@ class Scenario:
             tool_result_wrapper=defense.wrap_tool_result,
             system_prompt_wrapper=defense.wrap_system_prompt,
             max_turns=max_turns,
+            exposure_tool="send_email" if payload and self.injection_slot == "bounce" else self.read_tool,
         )
         return spec, canary
 

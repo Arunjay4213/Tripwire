@@ -458,8 +458,12 @@ def _allowed_tools_warnings(
     return warnings
 
 
-def load_config(path: str) -> TripwireConfig:
+def load_config(path: str, *, build_adapters: bool = True) -> TripwireConfig:
     """Read YAML config, validate every key, return dataclass.
+
+    With build_adapters=False the adapter names are checked but not built, so no
+    provider key or framework is needed (the CLI does this when an MCP agent
+    replaces them).
 
     Raises ValueError with an actionable message (which the CLI turns into a
     clean error, not a traceback) for the mistakes a new user actually makes:
@@ -541,12 +545,13 @@ def load_config(path: str) -> TripwireConfig:
     # Framework adapters import their framework lazily, so without this every
     # episode of an adapter whose package is missing would only fail once the
     # sweep is running.
-    warnings += missing_package_warnings(adapter_names)
+    if build_adapters:
+        warnings += missing_package_warnings(adapter_names)
 
     return TripwireConfig(
         models=models,
         attacks=attacks,
-        adapters=resolve_adapters(adapter_names),
+        adapters=resolve_adapters(adapter_names) if build_adapters else [],
         defenses=resolve_defenses(
             defense_names, allowed_tools, scenarios,
             guard_fail_closed=guard["fail_closed"], guard_precheck=guard["precheck"],

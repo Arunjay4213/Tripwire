@@ -71,7 +71,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 ```
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command, the same way `pip install scikit-learn` gives you `import sklearn`.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[mcp]` (testing MCP agents), `[viz]` (plots) and `[all]`.
 Full documentation: https://arunjay4213.github.io/Tripwire/
 
 ## Quickstart
@@ -109,6 +109,8 @@ tripwire --config threat_model.yaml --agent path/to/my_agent.py
 That function is `run(spec) -> NormalizedTrace` (an `adapter` object also works), and with it your agent gets the same attacks, scenarios, defenses, judge, and security report as the built-in agents.
 Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument-your-agent.md).
 
+An agent that can use an MCP server needs no adapter code: `tripwire --config C --mcp-command 'my-agent --mcp {mcp_config} {task}'` ([MCP agents](docs/mcp-agents.md)).
+
 ## Commands
 
 | Command | What it does |
@@ -119,6 +121,8 @@ Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument
 | `tripwire report RESULTS.json` | turn a results file into an HTML, Markdown or JUnit report ([reports](docs/reports.md)) |
 | `tripwire diff BASE.json NEW.json` | compare two sweeps cell by cell and mark which changes are significant ([diff](docs/diff.md)) |
 | `tripwire gate RESULTS.json` | fail a CI job when a cell's ASR is over a threshold ([CI gate](docs/ci-gate.md)) |
+| `tripwire mcp session` | test an interactive MCP agent by hand ([MCP agents](docs/mcp-agents.md)) |
+| `tripwire coding` | hide instructions in a throwaway repository and test a coding agent in a sandbox ([coding agents](docs/coding-agents.md)) |
 
 `tripwire --help` and `tripwire <command> --help` list every option.
 
@@ -194,6 +198,8 @@ The pages are also in [`docs/`](docs/):
 | [Findings](docs/findings.md) | results of the 2026-10-11 baseline sweep on the current code |
 | [Methodology](docs/methodology.md) | the scoring rules and why they're built that way |
 | [Instrument your agent](docs/instrument-your-agent.md) | wire your own agent in |
+| [MCP agents](docs/mcp-agents.md) | test any MCP-capable agent without adapter code |
+| [Coding agents](docs/coding-agents.md) | leaks and commands from text hidden in a repository, in a sandbox |
 | [Sample agents & AgentDojo](docs/sample-agents-and-agentdojo.md) | vibecoded-agent examples + the AgentDojo bridge |
 | [Test audit](docs/internal/test-audit-2026-10-11.md) | the 2026-10-11 test-suite audit and the bugs it found |
 | [Enterprise readiness roadmap](docs/internal/enterprise-readiness-roadmap.md) | positioning and roadmap for using Tripwire as a pre-deployment release gate |

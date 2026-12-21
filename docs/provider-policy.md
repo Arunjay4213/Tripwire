@@ -78,6 +78,13 @@ case" if flagged.
 Additional Terms of Service before testing. Consider contacting Google support
 proactively.
 
+## Agents that bring their own key
+
+`--mcp-agent`, `--mcp-command` and `tripwire coding` start an agent that calls its own provider with its own key or login.
+The same terms apply to those calls, and a consumer subscription has its own terms on top of the API terms.
+For Claude Code, Codex CLI and Gemini CLI that means the Anthropic, OpenAI and Google rows above.
+Get the authorization first; Tripwire does not check it.
+
 ## Safe defaults
 
 Until exceptions/authorizations are obtained:
