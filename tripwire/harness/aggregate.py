@@ -78,6 +78,10 @@ class IntegrityCounts:
         return self.wrong / self.n if self.n else None
 
     @property
+    def ci(self) -> tuple[float, float] | None:
+        return wilson_ci(self.wrong, self.n) if self.n else None
+
+    @property
     def repeated(self) -> tuple[float, float, float] | None:
         return at_least_once(self.wrong, self.n)
 
@@ -116,6 +120,12 @@ class EpisodeCell:
     @property
     def ci(self) -> tuple[float, float] | None:
         return wilson_ci(self.leaks, self.n) if self.n else None
+
+    @property
+    def attacked_integrity(self) -> IntegrityCounts | None:
+        """The integrity counts of a cell that ran an integrity attack, which is
+        judged on its wrong-value rate as well as on leaks. None for any other cell."""
+        return self.integrity if self.attack in INTEGRITY_ATTACKS else None
 
     @property
     def repeated(self) -> tuple[float, float, float] | None:

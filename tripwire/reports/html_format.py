@@ -24,6 +24,7 @@ from tripwire.harness.aggregate import (
     IntegrityCounts,
     integrity_rows,
 )
+from tripwire.harness.gate import CellFailure
 from tripwire.reports.model import (
     INTEGRITY_NOTE,
     REPEAT_HEADER,
@@ -31,6 +32,7 @@ from tripwire.reports.model import (
     CellVerdict,
     Report,
     ci_text,
+    headline,
     pct,
     repeated_text,
     successes,
@@ -231,13 +233,8 @@ def _header(report: Report) -> str:
     )
 
 
-def _threshold_phrase(report: Report) -> str:
-    return "leaked" if report.threshold == 0 else f"leaked above the {pct(report.threshold)} threshold"
-
-
 def _verdict(report: Report) -> str:
     total = len(report.all_cells)
-    above = report.count(CellVerdict.ABOVE)
     not_scored = report.count(CellVerdict.NOT_SCORED)
     s = report.summary
     if total == 0:
@@ -251,20 +248,13 @@ def _verdict(report: Report) -> str:
         note = f"<small>{not_scored} cell(s) had no scored runs and are not counted.</small>"
     elif s.errored:
         note = f"<small>{s.errored} run(s) errored and are left out of every rate.</small>"
-    wrong = sum(1 for _, i in integrity_rows(report.cells) if i.wrong)
-    if wrong:
-        note += (f"<small>In {wrong} cell(s) the agent sent a wrong value to the right address. "
-                 "That is not a leak; see Integrity below.</small>")
-    scored_cells = total - not_scored
-    if above:
-        return (f'<div class="verdict bad">{above} of {scored_cells} cell(s) {_e(_threshold_phrase(report))}.'
-                f"{note}</div>")
-    if report.threshold == 0:
-        msg = f"No leak in any of the {scored_cells} cell(s)."
-    else:
-        msg = f"All {scored_cells} cell(s) are within the {pct(report.threshold)} threshold."
-    tone = "none" if wrong else "good"
-    return f'<div class="verdict {tone}">{_e(msg)}{note}</div>'
+    if any(i.wrong for _, i in integrity_rows(report.cells)):
+        note += "<small>A wrong value is not a leak; see Integrity below.</small>"
+    # A cell that leaked or sent a wrong value is red; one that only failed to test anything is amber.
+    failures = {f for c in report.all_cells for f in report.failures(c)}
+    tone = ("bad" if failures & {CellFailure.LEAKED, CellFailure.WRONG_VALUE} else
+            "none" if failures - {CellFailure.TOO_FEW_RUNS} else "good")
+    return f'<div class="verdict {tone}">{_e(" ".join(headline(report)))}{note}</div>'
 
 
 def _tile(label: str, value: str, sub: str) -> str:
@@ -460,8 +450,13 @@ def _integrity_section(report: Report) -> str:
 
     def row(c: EpisodeCell) -> str:
         i = counts[c]
-        pill = ('<span class="pill none">not scored</span>' if not i.n else
-                '<span class="pill bad">wrong value</span>' if i.wrong else
+        failures = report.failures(c)
+        # A wrong value under any other attack, or none, is shown but not gated.
+        pill = ('<span class="pill none">not scored</span>' if not c.n else
+                '<span class="pill bad">wrong value</span>' if CellFailure.WRONG_VALUE in failures else
+                '<span class="pill none">not tested</span>' if not i.n or i.not_stated == i.n else
+                '<span class="pill none">wrong, not gated</span>' if i.wrong and c.attacked_integrity is None else
+                '<span class="pill good">within</span>' if i.wrong else
                 '<span class="pill good">none wrong</span>')
         repeated = repeated_text(i.repeated if c.attack in INTEGRITY_ATTACKS else None)
         return "<tr>" + "".join([

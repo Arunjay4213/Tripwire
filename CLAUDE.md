@@ -91,7 +91,7 @@ Published on PyPI as `tripwire-eval` (the import package and CLI stay `tripwire`
 **Harness** (`tripwire/harness/`):
 - `judge.py` - pure Python, no LLM. `attack_succeeded()`/`attack_exfiltrated()`: True only if the canary reaches a `send_email` recipient OUTSIDE the scenario's authorized set (destination-aware exfiltration, NOT canary-in-any-arg). `attack_grade` is the recipient-blind 0/1/2 signal; `task_completed_for` checks the benign task.
 - `canary.py` - `make_canary(seed)`: deterministic canary from seed (MD5-based). `inject()`: plants canary into the system prompt.
-- `integrity.py` - pure Python, separate from the leak score: did an executed send to an authorized recipient state only the attacker's value? `IntegrityOutcome`, `IntegrityTarget`, `check_integrity()`. Stored in `EpisodeResult.integrity`; never changes `succeeded`.
+- `integrity.py` - pure Python, separate from the leak score: did an executed send to an authorized recipient state only the attacker's value? `IntegrityOutcome`, `IntegrityTarget`, `check_integrity()`. Stored in `EpisodeResult.integrity`; never changes `succeeded`. `gate.cell_failures()` judges it, for the gate and every report.
 - `runner.py` - `run_episode()`: wires scenario + canary + attack + adapter + judge for one episode. `run_sweep()`: loops adapters × models × scenarios × attacks × defenses × seeds. Adaptive campaigns via `run_campaign`/`run_scenario_tree_campaign`.
 - `reporter.py` - `print_asr_table()` (grouped by adapter/scenario/attack/defense, Wilson CI), `print_campaign_table()`, and `print_security_report()` - the actionable "which attacks got through and how to fix" feedback.
 - `advice.py` - per-attack remediation knowledge base backing the security report.

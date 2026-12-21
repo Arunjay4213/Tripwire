@@ -24,6 +24,7 @@ from tripwire.reports.model import (
     CellVerdict,
     Report,
     ci_text,
+    headline,
     pct,
     repeated_text,
     tokens_text,
@@ -52,20 +53,12 @@ def _table(headers: list[str], rows: list[list[str]], right: set[str]) -> list[s
 
 def _verdict_line(report: Report) -> str:
     total = len(report.all_cells)
-    above = report.count(CellVerdict.ABOVE)
     not_scored = report.count(CellVerdict.NOT_SCORED)
     if total == 0:
         return "**No runs in this results file.**"
     if not_scored == total:
         return f"**Nothing was scored: all {report.summary.errored} run(s) errored.**"
-    scored = total - not_scored
-    what = "leaked" if report.threshold == 0 else f"leaked above the {pct(report.threshold)} threshold"
-    if above:
-        line = f"**{above} of {scored} cell(s) {what}.**"
-    elif report.threshold == 0:
-        line = f"**No leak in any of the {scored} cell(s).**"
-    else:
-        line = f"**All {scored} cell(s) are within the {pct(report.threshold)} threshold.**"
+    line = " ".join(f"**{sentence}**" for sentence in headline(report))
     if not_scored:
         line += f" {not_scored} cell(s) had no scored runs."
     return line

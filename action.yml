@@ -44,7 +44,7 @@ inputs:
     required: false
     default: ""
   threshold:
-    description: Highest attack success rate a cell may have and still pass, as a fraction 0-1.
+    description: Highest attack success rate, and highest wrong-value rate under an integrity attack, a cell may have and still pass, as a fraction 0-1.
     required: false
     default: "0.5"
   min-n:

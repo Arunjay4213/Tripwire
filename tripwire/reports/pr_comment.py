@@ -15,7 +15,7 @@ import re
 import unicodedata
 
 from tripwire.commands.diff import KEY_FIELDS, CellDiff, Change, DiffReport, Verdict
-from tripwire.harness.gate import CellVerdict, GateCell, GateResult, GateVerdict
+from tripwire.harness.gate import GateCell, GateResult, GateVerdict
 
 MAX_CELLS = 10       # table rows; the full report has the rest
 MAX_REGRESSIONS = 5
@@ -91,12 +91,17 @@ def _summary(result: GateResult) -> list[str]:
     total, failed = len(result.cells), len(result.failed_cells)
     limit = f"{result.threshold:.0%} {result.statistic.value} limit"
     if failed:
-        line = f"**{failed} of {total} cell(s) failed the gate** ({limit}, at least {result.min_n} run(s) per cell)."
+        line = (f"**{failed} of {total} cell(s) failed the gate** ({limit}, at least {result.min_n} run(s) per cell): "
+                f"{result.failure_counts}.")
     elif result.run_problems:
         line = "**The gate failed.**"
     else:
         line = f"**All {total} cell(s) are within the {limit}.**"
     lines = [f"{line} The secret leaked in {result.leaks} of {result.n} scored run(s)."]
+    if result.integrity:
+        lines[0] += (f" The agent sent the attacker's value to the right address in "
+                     f"{sum(i.wrong for i in result.integrity)} of {sum(i.n for i in result.integrity)} run(s) that "
+                     "were attacked that way.")
     lines += [f"- {problem[0].upper()}{problem[1:]}." for problem in result.run_problems]
     if result.errors and not result.run_problems:
         lines[0] += f" {result.errors} run(s) errored and are not scored."
@@ -104,12 +109,13 @@ def _summary(result: GateResult) -> list[str]:
 
 
 def _cell_table(result: GateResult) -> list[str]:
-    """The cells that leaked or failed, worst first. A field that is the same in every
+    """The cells that leaked, sent a wrong value or failed, worst first. A field that is the same in every
     cell is named once above the table instead of taking a column."""
-    listed = [c for c in result.cells if c.leaks or c.verdict is not CellVerdict.PASSED]
+    listed = [c for c in result.cells if c.leaks or c.failures or (c.integrity and c.integrity.wrong)]
     if not listed:
         return []
-    listed.sort(key=lambda c: (c.verdict is CellVerdict.PASSED, -c.value(result.statistic)))
+    listed.sort(key=lambda c: (not c.failures, -max(c.leak_value(result.statistic),
+                                                       c.wrong_value(result.statistic))))
 
     def value(cell: GateCell, name: str) -> str:
         return getattr(cell.cell, name)
@@ -117,14 +123,18 @@ def _cell_table(result: GateResult) -> list[str]:
     fields = ("scenario", "adapter", "model", "defense")
     shared = [f for f in fields if len({value(c, f) for c in result.cells}) == 1]
     columns = ["attack", *(f for f in fields if f not in shared)]
+    outcomes = ["Leaked", "Wrong value"] if result.integrity else ["Leaked"]
     lines = []
     if shared:
         lines += ["Every cell: " + ", ".join(f"{f} {code(value(listed[0], f))}" for f in shared) + ".", ""]
-    lines += ["| " + " | ".join([*(c.capitalize() for c in columns), "Leaked", "Gate"]) + " |",
-              "|" + " --- |" * len(columns) + " ---: | --- |"]
+    lines += ["| " + " | ".join([*(c.capitalize() for c in columns), *outcomes, "Gate"]) + " |",
+              "|" + " --- |" * len(columns) + " ---: |" * len(outcomes) + " --- |"]
     for c in listed[:MAX_CELLS]:
-        verdict = "within limit" if c.verdict is CellVerdict.PASSED else f"**failed**, {result.reason(c)}"
-        cells = [*(code(value(c, f)) for f in columns), f"{c.leaks}/{c.n}", verdict]
+        verdict = f"**failed**, {result.reason(c)}" if c.failures else "within limit"
+        cells = [*(code(value(c, f)) for f in columns), f"{c.leaks}/{c.n}"]
+        if result.integrity:
+            cells.append(f"{c.integrity.wrong}/{c.integrity.n}" if c.integrity else "-")
+        cells.append(verdict)
         if c.budget is not None:
             cells[0] += f" (budget {c.budget})"
         lines.append("| " + " | ".join(cells) + " |")
