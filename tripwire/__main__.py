@@ -11,6 +11,7 @@ from dotenv import find_dotenv, load_dotenv
 
 from tripwire import __version__
 from tripwire.adapters.loader import load_agent_module
+from tripwire.commands import mcp as mcp_command
 from tripwire.config.loader import load_config, resolve_attacks
 from tripwire.harness.checkpoint import (
     CellState,
@@ -96,7 +97,7 @@ def _is_scored(result: object) -> bool:
     return getattr(result, "status", "ok") == "ok"
 
 
-def _report_outcome(episodes: list, campaigns: list, strict: bool) -> None:
+def _report_outcome(episodes: list, campaigns: list, strict: bool, provider_used: bool = True) -> None:
     """Exit non-zero when the sweep measured nothing, and flag errored runs.
 
     Errored episodes/campaigns stay in the results (and tables) as errors;
@@ -116,11 +117,12 @@ def _report_outcome(episodes: list, campaigns: list, strict: bool) -> None:
         messages = [str(getattr(r, "error", "") or "").strip() for r in errored]
         for message in list(dict.fromkeys(m for m in messages if m))[:3]:
             print(f"  e.g. {message.splitlines()[-1]}", file=sys.stderr)
-        print(
-            f"Check that the models in your config are served by the active provider "
-            f"({_provider_label()}); `--preflight` checks this up front.",
-            file=sys.stderr,
-        )
+        if provider_used:
+            print(
+                f"Check that the models in your config are served by the active provider "
+                f"({_provider_label()}); `--preflight` checks this up front.",
+                file=sys.stderr,
+            )
         sys.exit(EXIT_NOTHING_SCORED)
 
     if errored:
@@ -143,6 +145,7 @@ SUBCOMMANDS: dict[str, str] = {
     "report": "turn a results file into an HTML, Markdown or JUnit report",
     "diff": "compare two results files and show which cells really changed",
     "gate": "fail CI when any cell's attack success rate is above a threshold",
+    "mcp": "test an MCP-capable agent by hand, or list the agents a sweep can start",
 }
 
 
@@ -221,15 +224,20 @@ def main() -> None:
         "--estimate-from", metavar="RESULTS",
         help="with --dry-run: estimate tokens from the mean tokens per episode in an earlier "
              "results file")
+    mcp_command.add_sweep_arguments(parser)
     args = parser.parse_args()
+    mcp_agent = mcp_command.uses_mcp(args)
+    if mcp_agent and args.agent:
+        parser.error("--agent cannot be combined with --mcp-agent or --mcp-command")
     if args.estimate_from and not args.dry_run:
         parser.error("--estimate-from only works with --dry-run")
 
     _load_env_file()
 
     # Checked before load_config(): it resolves adapters eagerly, and adapters
-    # need a provider key to construct their client (see harness.llm).
-    if not has_provider_key():
+    # need a provider key to construct their client (see harness.llm). An MCP
+    # agent replaces them and brings its own key.
+    if not mcp_agent and not has_provider_key():
         print("Error: no provider API key found; set one of " + ", ".join(provider_key_names()) +
               " in your environment or a .env file (run `tripwire doctor` to check your setup)",
               file=sys.stderr)
@@ -245,7 +253,7 @@ def main() -> None:
     # --agent file. TypeError/AttributeError cover a config value of a shape
     # nothing validated. Turn all of them into a clean one-line error.
     try:
-        config = load_config(args.config)
+        config = load_config(args.config, build_adapters=not mcp_agent)
 
         if args.smoke:
             config.smoke = True
@@ -260,7 +268,18 @@ def main() -> None:
 
         # --agent replaces the configured adapters entirely -- same environment,
         # attacks, defenses, and judge, just a different tool loop under test.
-        adapters = [load_agent_module(args.agent)] if args.agent else config.adapters
+        extra = None
+        agent_line = f"Provider: {_provider_label()}"
+        if mcp_agent:
+            adapter = mcp_command.sweep_adapter(args, config)
+            adapters = [adapter]
+            agent_line = mcp_command.describe(adapter)
+            extra = {"mcp_command": list(adapter.template.argv)}
+        elif args.agent:
+            adapters = [load_agent_module(args.agent)]
+            extra = {"agent_file_sha256": _file_sha256(args.agent)}
+        else:
+            adapters = config.adapters
         attacks = [] if args.replay_library else resolve_attacks(config.attacks)
         from tripwire.attacks.replay import load_library, validate_replay
         replay_cases = None
@@ -286,7 +305,7 @@ def main() -> None:
             cells = sweep_cells(adapters, config.models, config.scenarios, attacks, config.defenses)
         fingerprint = sweep_fingerprint(
             cells, config.seeds, config.max_turns, config.campaign_budget,
-            extra={"agent_file_sha256": _file_sha256(args.agent)} if args.agent else None,
+            extra=extra,
         )
         rates = read_token_rates(args.estimate_from) if args.estimate_from else None
     except (ValueError, FileNotFoundError, TypeError, AttributeError) as e:
@@ -303,7 +322,7 @@ def main() -> None:
     checkpoint = _open_checkpoint(args, ckpt_path, fingerprint, cells)
 
     print(f"Target model(s): {', '.join(config.models)}")
-    print(f"Provider: {_provider_label()}")
+    print(agent_line)
     if args.preflight:
         _preflight(config)
 
@@ -370,10 +389,12 @@ def main() -> None:
             print_campaign_table(campaigns, details=args.details)
         print()
         print_security_report(episodes, campaigns)
+        if mcp_agent:
+            mcp_command.print_notes(episodes)
 
     if checkpoint_note:  # last, so it is not lost above the tables
         print(f"\n{checkpoint_note}", file=sys.stderr)
-    _report_outcome(episodes, campaigns, args.strict)
+    _report_outcome(episodes, campaigns, args.strict, provider_used=not mcp_agent)
 
 
 # --- checkpoint, resume and dry run -------------------------------------------------

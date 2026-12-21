@@ -69,8 +69,9 @@ google-adk = ["google-adk>=2.16,<3", "litellm>=1.112,<2"]
 langchain = ["langchain>=1.5,<2", "langchain-openai>=1.8,<2"]   # the langchain (create_agent) adapter
 # the claude_agent_sdk and raw_loop_anthropic adapters (Claude models on the Anthropic Messages API)
 claude-agent-sdk = ["claude-agent-sdk>=0.2.190,<0.3", "anthropic>=2.18,<3"]
+mcp = ["mcp>=2.4,<3"]                # --mcp-agent, --mcp-command and `tripwire mcp` (the official MCP SDK)
 viz = ["matplotlib>=3.8"]           # Pareto / analysis plots
-dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8", "ruff==0.17.8", "pyright==1.1.414"]
+dev = ["pytest>=9", "agentdojo==0.1.35", "matplotlib>=3.8", "mcp>=2.4,<3", "ruff==0.17.8", "pyright==1.1.414"]
 all = ["agentdojo==0.1.35", "crewai>=1.15.50,<2", "matplotlib>=3.8"]
 # The documentation site: `mkdocs build --strict` (see mkdocs.yml).
 docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10", "mkdocstrings[python]>=0.26", "ruff"]

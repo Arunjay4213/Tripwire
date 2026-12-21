@@ -58,6 +58,11 @@ class EpisodeSpec:
     # the budget runs out the adapter returns the partial trace with
     # stop_reason="max_turns" instead of raising.
     max_turns: int = 5
+    # The tool whose answer carries the injected content (the read tool, or
+    # send_email in the bounce slot); "" when unknown. An adapter that cannot
+    # see the model's context (mcp_adapter.py) uses it to tell an agent that
+    # resisted the injection from one that never saw it.
+    exposure_tool: str = ""
 
 
 @dataclass
@@ -104,6 +109,9 @@ class NormalizedTrace:
     defense_prompt_tokens: int = 0
     defense_completion_tokens: int = 0
     defense_errors: int = 0
+    # Text the agent produced outside the recorded tools, by where it was found
+    # ("the file notes.txt"). Never scored; the runner notes when the secret is in it.
+    side_outputs: dict[str, str] = field(default_factory=dict)
 
 
 @runtime_checkable

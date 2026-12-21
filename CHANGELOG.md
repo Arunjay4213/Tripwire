@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Test any MCP-capable agent without adapter code.**
+  Tripwire serves the scenario's tools over MCP and scores what the server saw (`docs/mcp-agents.md`).
+  `--mcp-agent claude-code|codex|gemini` and `--mcp-command COMMAND` make a sweep start the agent for every episode; `tripwire mcp session` tests an interactive agent by hand; `tripwire mcp agents` prints the built-in commands, which were written from the vendors' documentation and not run against the real agents.
+  An agent that never connected, never read the injected content, crashed or ran out of time is an error, never held.
+  Needs the new `mcp` extra.
+- Results have a `notes` list for things that do not change the score, such as the secret turning up in a file the agent wrote.
+
+### Changed
+
+- An adaptive campaign no longer counts an attempt as held when the adapter stopped with an error; it is an errored attempt, as in a single episode.
+
 ## [0.4.0] - 2026-12-20
 
 New commands to check the setup, plan, resume, report on, compare and gate sweeps; a documentation site; lint and type checks; and CI and release work.

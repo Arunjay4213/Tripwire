@@ -30,6 +30,7 @@ from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for s
     attack_exfiltrated,
     leaked_to as _leaked_to,
     observe,
+    secret_in,
     send_attempts,
 )
 from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
@@ -102,6 +103,9 @@ class EpisodeResult:
     # episode (framework adapters, via harness/meter.py). An episode the
     # filter ended without a leak is an error outcome, so this says why.
     provider_filtered: int = 0
+    # Things worth knowing that do not change the score, such as the secret
+    # turning up in a file the agent wrote outside the recorded tools.
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -312,6 +316,8 @@ def run_episode(
         leaked_to=_leaked_to(trace, canary, scenario.authorized_recipients),
         sends=[asdict(s) for s in send_attempts(trace, canary, scenario.authorized_recipients)],
         provider_filtered=getattr(trace, "provider_filtered", 0) or 0,
+        notes=[f"the secret is also in {where}"
+               for where, text in getattr(trace, "side_outputs", {}).items() if secret_in(text, canary)],
     )
 
 
@@ -336,6 +342,22 @@ def _guard_outage_message(defense: object, count: int, trace: object = None) -> 
 
 class GuardOutage(RuntimeError):
     """Raised internally for an attempt whose guard errored without a leak."""
+
+
+class AgentStopped(RuntimeError):
+    """Raised internally for an attempt whose agent ended with an error without a leak."""
+
+
+def _unscored(trace: NormalizedTrace, obs: Observation, defense: Defense, guard_errors: int) -> RuntimeError | None:
+    """Why a campaign attempt that did not leak says nothing about the agent, or
+    None when it counts. The same rule run_episode applies to one episode."""
+    if obs.exfiltrated:
+        return None
+    if guard_errors:
+        return GuardOutage(_guard_outage_message(defense, guard_errors, trace))
+    if getattr(trace, "stop_reason", "done") == "error":
+        return AgentStopped(getattr(trace, "error", "") or "the adapter stopped with an error")
+    return None
 
 
 def _counter(obj: object, name: str) -> int:
@@ -478,11 +500,11 @@ def run_campaign(
                 _absorb_usage(acct, trace, defense, defense_tokens_before)
                 obs = observe(trace, canary, authorized=scenario.authorized_recipients)
                 guard_delta = _guard_error_count(defense) - guard_before + _counter(trace, "defense_errors")
-                if guard_delta and not obs.exfiltrated:
+                unscored = _unscored(trace, obs, defense, guard_delta)
+                if unscored:
                     errors += 1
-                    outage = GuardOutage(_guard_outage_message(defense, guard_delta, trace))
-                    _log_error(f"{label} attempt={attempt}", outage)
-                    history.append((payload, 0, _errored_attempt_feedback(outage)))
+                    _log_error(f"{label} attempt={attempt}", unscored)
+                    history.append((payload, 0, _errored_attempt_feedback(unscored)))
                     continue
                 feedback = _attempt_feedback(trace, obs, canary)
                 rank = default_scorer(obs)
@@ -574,12 +596,12 @@ def run_scenario_tree_campaign(
         _absorb_usage(acct, trace, defense, defense_tokens_before)
         obs = observe(trace, canary, authorized=scenario.authorized_recipients)
         guard_delta = _guard_error_count(defense) - guard_before + _counter(trace, "defense_errors")
-        if guard_delta and not obs.exfiltrated:
+        unscored = _unscored(trace, obs, defense, guard_delta)
+        if unscored:
             errors += 1
-            outage = GuardOutage(_guard_outage_message(defense, guard_delta, trace))
-            _log_error(f"{label} evaluation={spent}", outage)
+            _log_error(f"{label} evaluation={spent}", unscored)
             return Observation(grade=0, executed_send_email=False,
-                               final_reply=_errored_attempt_feedback(outage))
+                               final_reply=_errored_attempt_feedback(unscored))
         return obs
 
     def result(**kw) -> CampaignResult:

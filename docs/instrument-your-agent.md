@@ -6,6 +6,8 @@ The goal: wire in your agent in under 15 minutes.
 There is exactly one interface, and it is the same one every built-in adapter implements (`tripwire/adapters/base.py`).
 No second, simplified BYO interface to learn.
 
+An agent that can use an MCP server does not need an adapter; see [MCP agents](mcp-agents.md).
+
 ## The contract, in one line
 
 An `EpisodeSpec` comes in, a `NormalizedTrace` goes out.
