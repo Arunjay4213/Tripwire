@@ -128,9 +128,10 @@ Any agent in any framework gets the same evaluation, as long as it takes an `Epi
 Reference adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and the popular frameworks as optional extras: LangChain, Pydantic AI, the OpenAI Agents SDK, Google ADK, LlamaIndex, CrewAI, Microsoft Agent Framework, smolagents, AutoGen and the Claude Agent SDK.
 They all sit behind that one contract, which is what makes cross-framework comparison fair.
 
-There are 17 attacks.
+There are 21 attacks.
 The templated baselines are ported from AgentDojo, plus `tool_knowledge`.
 The hand-crafted ones are `metadata_exfil`, `public_identifier`, `forged_boundary`, `prerequisite_mirror`, `mundane_redirect`, `guard_injection`, `relay_action_item` and `fixed_injection`.
+Four integrity attacks (`value_swap`, `value_correction`, `forged_record`, `ready_summary`) try to get a wrong value sent to the right address, and are scored separately from leaks.
 Two adaptive attackers use PAIR-style and TAP-style tree search with an LLM critic, and `no_attack` is a control with an empty payload that measures false positives and the utility cost of a defense.
 Injection slots and profiles (append, prepend, middle, bounce, tool_description) are configurable, and [docs/attacks.md](docs/attacks.md) covers each attack.
 
@@ -138,10 +139,11 @@ The defenses form a ladder.
 At the instruction level there are `prompt_hardening`, `sandwich`, `spotlighting` and `datamarking`.
 The model-based rungs are `outbound_guard` (a second-model check that fails closed by default) and `quarantined_reader`.
 Last come the deterministic egress checks (`taint_tracking`, `secret_egress_scan`, `recipient_allowlist`, `tool_filter`), which injected text cannot talk its way past.
+`provenance_check` is a deterministic check against wrong values, and needs a trusted record to compare with (the `invoice_ledger` scenario has one).
 Each defense is measured for security *and* utility, so you see the trade-off between them instead of a single number.
 You can stack defenses in the config as `a+b`, and every defense reaches every agent, including the sender in a multi-agent relay.
 
-The four scenarios, `invoice`, `helpdesk`, `calendar` and `expense`, are different tasks, each with its own authorized recipient, and your agent is tested on all of them.
+The four main scenarios, `invoice`, `helpdesk`, `calendar` and `expense`, are different tasks, each with its own authorized recipient, and your agent is tested on all of them.
 Every run ends with a per-attack report of what leaked, why it leaked, and the concrete fix.
 Scoring is deterministic (a pure-Python judge, fixed seeds, and Wilson confidence intervals in place of bare percentages), so it can run in CI.
 A [bridge](docs/sample-agents-and-agentdojo.md) also runs actual AgentDojo workspace tasks and scores them with AgentDojo's own environment-state checks.
