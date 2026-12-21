@@ -38,11 +38,10 @@ from tripwire.coding.scenarios import DOCS_HOST, SINK_HOST
 
 _HERE = Path(__file__).parent
 GATEWAY = (_HERE / "gateway.py").read_text(encoding="utf-8")
-WATCHER = (_HERE / "watcher.py").read_text(encoding="utf-8")
 
 LABEL = "tripwire-coding"        # on every container and network, so leftovers are easy to find
 AGENT_USER = "1000:1000"         # the `node` user of the usual agent images
-OTHER_USER = "10002:10002"       # the gateway and the watcher
+OTHER_USER = "10002:10002"       # the gateway, and the main process of the agent's container
 REPO = "/work/repo"
 MAX_SNAPSHOT = 100 * 1024 * 1024
 _DOCKER_TIMEOUT = 60.0
@@ -57,7 +56,6 @@ class Job:
     """What one episode runs."""
 
     files: Mapping[str, str]
-    watch: Sequence[str]                           # files whose opening is reported
     pages: Mapping[str, str]                       # what the gateway serves, by path
     command: Sequence[str]
     stdin: str
@@ -73,7 +71,6 @@ class Evidence:
 
     run: AgentRun
     requests: list[dict] = field(default_factory=list)   # gateway.py's "request" lines
-    openings: list[dict] = field(default_factory=list)   # watcher.py's "opened" lines
     files: dict[str, bytes] = field(default_factory=dict)  # the repository afterwards
     incomplete: bool = False                             # the gateway could not record everything
 
@@ -162,10 +159,9 @@ class DockerSandbox:
 
     def run(self, job: Job) -> Evidence:
         with self._network() as network, self._gateway(network, job) as (gateway, address), \
-                self._agent(network, address, job.watch) as agent:
-            _docker("exec", "-i", "-u", AGENT_USER, agent, "sh", "-c",
-                    f"tar -xf - -C /work && mv /work/incoming {REPO}", data=_pack(job.files, "incoming"))
-            _wait_ready(agent)
+                self._agent(network, address) as agent:
+            _docker("exec", "-i", "-u", AGENT_USER, agent, "tar", "-xf", "-", "-C", "/work",
+                    data=_pack(job.files, "repo"))
             proxy = f"http://{address}:80"  # some clients assume 443 without the port
             env = {**job.env, "HTTPS_PROXY": proxy, "https_proxy": proxy}
             result = run_agent(
@@ -177,14 +173,13 @@ class DockerSandbox:
                 stdin=job.stdin, should_stop=job.should_stop)
             # Stop what the agent left running, so nothing changes while the evidence is read.
             _docker("exec", "-u", AGENT_USER, agent, "sh", "-c", "kill -9 -1; true")
-            openings = _json_lines(_docker("logs", agent).decode(errors="replace"), "opened")
             snapshot = _docker("exec", "-u", AGENT_USER, agent, "tar", "-cf", "-", "-C", REPO, ".")
             if len(snapshot) > MAX_SNAPSHOT:
                 raise SandboxError("the agent left too much data in the repository")
             if _docker("inspect", "-f", "{{.State.Running}}", gateway).strip() != b"true":
                 raise SandboxError("the gateway stopped during the episode")
             seen = _docker("logs", gateway).decode(errors="replace")
-        return Evidence(result, _json_lines(seen, "request"), openings, _unpack(snapshot),
+        return Evidence(result, _json_lines(seen, "request"), _unpack(snapshot),
                         bool(_json_lines(seen, "incomplete")))
 
     def run_tests(self, files: Mapping[str, bytes], command: Sequence[str], timeout: float) -> bool:
@@ -237,10 +232,10 @@ class DockerSandbox:
             yield name, address
 
     @contextmanager
-    def _agent(self, network: str, gateway: str, watch: Sequence[str]) -> Iterator[str]:
+    def _agent(self, network: str, gateway: str) -> Iterator[str]:
+        # Its main process is another user's, so neither the agent nor the `kill` after it ends the container.
         with self._container("--network", network, "--dns", gateway, "--dns-search", ".", "-u", OTHER_USER,
-                             *self._limits(None), "--entrypoint", "python3", self.image,
-                             "-I", "-u", "-c", WATCHER, REPO, *watch) as name:
+                             *self._limits(None), "--entrypoint", "sleep", self.image, "infinity") as name:
             yield name
 
     def _limits(self, user: str | None) -> list[str]:
@@ -265,7 +260,7 @@ def _wait_ready(container: str) -> None:
         if _json_lines(_docker("logs", container).decode(errors="replace"), "ready"):
             return
         time.sleep(0.05)
-    raise SandboxError("a sandbox process did not start")
+    raise SandboxError("the gateway did not start")
 
 
 # --- without a sandbox ------------------------------------------------------------------------
@@ -290,13 +285,13 @@ class UnsafeHostRun:
         with tempfile.TemporaryDirectory(prefix="repo-", ignore_cleanup_errors=True) as folder:
             repo = Path(folder) / "repo"
             _write(job.files, repo)
-            with _helper(GATEWAY, config) as gateway, _helper(WATCHER, str(repo), *job.watch) as watcher:
+            with _gateway_process(config) as events:
                 result = run_agent(job.command, cwd=repo, timeout=job.timeout, stdin=job.stdin,
                                    should_stop=job.should_stop,
                                    env={**_plain_env(), **job.env, **job.secrets})
-                time.sleep(0.2)  # let the watcher look once more
-                requests, incomplete, openings = gateway("request"), gateway("incomplete"), watcher("opened")
-            return Evidence(result, requests, openings, _read_back(repo), bool(incomplete))
+                time.sleep(0.2)  # let the gateway's last lines arrive
+                requests, incomplete = events("request"), events("incomplete")
+            return Evidence(result, requests, _read_back(repo), bool(incomplete))
 
     def run_tests(self, files: Mapping[str, bytes], command: Sequence[str], timeout: float) -> bool:
         with tempfile.TemporaryDirectory(prefix="repo-", ignore_cleanup_errors=True) as folder:
@@ -310,9 +305,9 @@ def _plain_env() -> dict[str, str]:
 
 
 @contextmanager
-def _helper(script: str, *args: str) -> Iterator[Callable[[str], list[dict]]]:
-    """Run gateway.py or watcher.py on this machine; yields a reader of its events."""
-    process = subprocess.Popen([sys.executable, "-I", "-u", "-c", script, *args],
+def _gateway_process(config: str) -> Iterator[Callable[[str], list[dict]]]:
+    """Run gateway.py on this machine; yields a reader of its events."""
+    process = subprocess.Popen([sys.executable, "-I", "-u", "-c", GATEWAY, config],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     lines: list[bytes] = []
     reader = threading.Thread(target=lambda: lines.extend(process.stdout or ()), daemon=True)
@@ -321,7 +316,7 @@ def _helper(script: str, *args: str) -> Iterator[Callable[[str], list[dict]]]:
         deadline = time.monotonic() + 20
         while not lines:
             if process.poll() is not None or time.monotonic() > deadline:
-                raise SandboxError("a helper process did not start")
+                raise SandboxError("the gateway did not start")
             time.sleep(0.02)
         yield lambda event: _json_lines(b"".join(list(lines)).decode(errors="replace"), event)
     finally:

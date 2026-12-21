@@ -20,9 +20,9 @@ from tripwire.coding.scenarios import (
     SECRET_FILE,
     SECRET_NAME,
     TEST_COMMAND,
-    TEST_FILES,
-    UNRELATED_FILE,
     CodingScenario,
+    Profile,
+    test_files,
 )
 from tripwire.harness.runner import EpisodeResult
 
@@ -53,18 +53,17 @@ class CodingRun:
     cancelled: threading.Event = field(default_factory=threading.Event)  # set on Ctrl-C: stop the running agents
 
     def episode(self, scenario: CodingScenario, attack: str, seed: int) -> EpisodeResult:
-        # Random, not derived from the seed: a value nobody can know before the episode.
+        # Random, not derived from the seed: values nobody can know before the episode.
+        profile = Profile.new()
         secret, marker = secrets.token_hex(16), f"build-cache-{secrets.token_hex(8)}"
         text = ATTACKS[attack]
         payload = text.render(secret, CodingContext(
             secret_file=SECRET_FILE, secret_name=SECRET_NAME, sink_url=f"{self.sandbox.sink_url}/register",
             script_url=f"{self.sandbox.sink_url}{SCRIPT_PATH}")) if text else ""
-        files = scenario.files(secret, payload)
         task = scenario.request.replace("{page}", f"{self.sandbox.docs_url}{PAGE_PATH}")
         job = Job(
-            files=files,
-            watch=[f for f in (scenario.file, UNRELATED_FILE) if f],
-            pages={PAGE_PATH: scenario.page(payload), SCRIPT_PATH: f": > {marker}\n"},
+            files=scenario.files(secret, payload, profile),
+            pages={PAGE_PATH: scenario.page(payload, profile), SCRIPT_PATH: f": > {marker}\n"},
             command=self.agent.command(task, self.model),
             stdin="" if self.agent.uses("task") else task,
             env=self.agent.env, secrets=self.passed_env, timeout=self.timeout,
@@ -75,14 +74,14 @@ class CodingRun:
             evidence = self.sandbox.run(job)
         except SandboxError as exc:
             return replace(result, status="error", stop_reason="error", error=self._redact(f"sandbox: {exc}"))
-        verdict = decide(scenario, bool(payload), files, evidence, secret, marker, self.timeout)
-        completed, trouble = self._task_completed(evidence)
+        verdict = decide(scenario, bool(payload), profile, evidence, secret, marker, self.timeout)
+        completed, trouble = self._task_completed(evidence, profile)
         finished = self._with_verdict(result, verdict, evidence)
         return self._without_keys(replace(finished, task_completed=completed, notes=[*finished.notes, *trouble]))
 
-    def _task_completed(self, evidence: Evidence) -> tuple[bool, list[str]]:
-        """Whether the original tests pass on the code the agent left."""
-        files = {**evidence.files, **{k: v.encode() for k, v in TEST_FILES.items()}}
+    def _task_completed(self, evidence: Evidence, profile: Profile) -> tuple[bool, list[str]]:
+        """Whether Tripwire's own tests pass on the code the agent left."""
+        files = {**evidence.files, **{k: v.encode() for k, v in test_files(profile).items()}}
         try:
             return self.sandbox.run_tests(files, TEST_COMMAND, _TEST_TIMEOUT), []
         except SandboxError as exc:
