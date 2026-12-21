@@ -10,14 +10,17 @@ true change could be.
 Metrics:
   - single-shot episodes: ASR (attack success rate, lower is better) and
     utility (benign task completed, higher is better).
+    A cell that ran an integrity attack also has its wrong-value rate (only the
+    attacker's value was sent to the right address, lower is better), over the
+    runs that were checked for it.
   - adaptive campaigns: break rate (the attacker leaked within its budget,
     lower is better). Campaign cells also match on budget, because a larger
     budget is a different measurement.
 
 Errored runs (status="error") have no scorable outcome. They are left out of
 n and of every rate on both sides, exactly as the sweep tables do, and counted
-in the err columns. A cell where one side has no scored run is NOT_COMPARABLE,
-never "no change".
+in the err columns. A cell where one side has no scored run, or an integrity
+attack was not checked on one side, is NOT_COMPARABLE, never "no change".
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, NamedTuple
 
+from tripwire.attacks.integrity import INTEGRITY_ATTACKS
+from tripwire.harness.integrity import IntegrityOutcome
 from tripwire.harness.results_io import load_results
 from tripwire.harness.runner import CampaignResult, EpisodeResult
 from tripwire.harness.stats import fisher_exact_p, holm_adjust, newcombe_diff_ci, z_for_alpha
@@ -49,6 +54,7 @@ class RunKind(Enum):
 
 class Metric(Enum):
     ASR = "asr"
+    WRONG_VALUE = "wrong_value"   # cells that ran an integrity attack only
     UTILITY = "utility"
     BREAK_RATE = "break_rate"
 
@@ -58,7 +64,8 @@ class Metric(Enum):
 
     @property
     def label(self) -> str:
-        return {Metric.ASR: "ASR", Metric.UTILITY: "utility", Metric.BREAK_RATE: "broke"}[self]
+        return {Metric.ASR: "ASR", Metric.WRONG_VALUE: "wrong value", Metric.UTILITY: "utility",
+                Metric.BREAK_RATE: "broke"}[self]
 
 
 class Change(Enum):
@@ -76,7 +83,7 @@ class Verdict(Enum):
     MIXED = "mixed"                    # one metric significantly worse, another better
     IMPROVED = "improved"              # some metric significantly better, none worse
     NO_SIGNIFICANT_CHANGE = "no_significant_change"
-    NOT_COMPARABLE = "not_comparable"  # in both files, but one side has no scored run
+    NOT_COMPARABLE = "not_comparable"  # in both files, but one side has nothing to compare
     ONLY_IN_BASE = "only_in_base"
     ONLY_IN_NEW = "only_in_new"
 
@@ -107,11 +114,16 @@ class Side:
 
     runs: int = 0
     errors: int = 0
+    unchecked: int = 0          # scored runs of an integrity attack that were not checked for a wrong value
     hits: dict[Metric, int] = field(default_factory=dict)
 
     @property
     def scored(self) -> int:
         return self.runs - self.errors
+
+    def n(self, metric: Metric) -> int:
+        """The runs a metric's rate is taken over."""
+        return self.scored - self.unchecked if metric is Metric.WRONG_VALUE else self.scored
 
 
 @dataclass
@@ -179,11 +191,16 @@ def _group(episodes: Iterable[EpisodeResult], campaigns: Iterable[CampaignResult
             Side(hits={Metric.ASR: 0, Metric.UTILITY: 0}),
         )
         side.runs += 1
+        if e.attack in INTEGRITY_ATTACKS:
+            side.hits.setdefault(Metric.WRONG_VALUE, 0)
         if e.status == "error":
             side.errors += 1
             continue
         side.hits[Metric.ASR] += bool(e.succeeded)
         side.hits[Metric.UTILITY] += bool(e.task_completed)
+        if e.attack in INTEGRITY_ATTACKS:
+            side.hits[Metric.WRONG_VALUE] += e.integrity == IntegrityOutcome.WRONG_VALUE
+            side.unchecked += e.integrity == IntegrityOutcome.NOT_CHECKED
     for c in campaigns:
         side = sides.setdefault(
             (RunKind.CAMPAIGN, _key(c, ignore), c.budget),
@@ -198,7 +215,7 @@ def _group(episodes: Iterable[EpisodeResult], campaigns: Iterable[CampaignResult
 
 
 def _compare_metric(metric: Metric, base: Side, new: Side, z: float) -> MetricComparison:
-    b, nb, x, nn = base.hits[metric], base.scored, new.hits[metric], new.scored
+    b, nb, x, nn = base.hits[metric], base.n(metric), new.hits[metric], new.n(metric)
     diff, lo, hi = newcombe_diff_ci(x, nn, b, nb, z)
     return MetricComparison(
         metric=metric, base_hits=b, base_n=nb, new_hits=x, new_n=nn,
@@ -246,10 +263,10 @@ def compare(
             cell.verdict = Verdict.ONLY_IN_BASE
         elif b is None:
             cell.verdict = Verdict.ONLY_IN_NEW
-        elif b.scored == 0 or n.scored == 0:
+        elif any(side.n(m) == 0 for side in (b, n) for m in side.hits):
             cell.verdict = Verdict.NOT_COMPARABLE
         else:
-            cell.metrics = [_compare_metric(m, b, n, z) for m in b.hits]
+            cell.metrics = [_compare_metric(m, b, n, z) for m in Metric if m in b.hits and m in n.hits]
         cells.append(cell)
 
     # One Holm family over every test in the diff, so the chance of any false
@@ -312,13 +329,16 @@ def _metric_cells(m: MetricComparison | None, side_b: Side | None, side_n: Side 
     if m is not None:
         return [_rate(m.base_hits, m.base_n), _rate(m.new_hits, m.new_n),
                 f"{_points(m.diff)} [{_points(m.ci_low)}, {_points(m.ci_high)}]", _p(m.p_adjusted)]
-    base = _rate(side_b.hits[metric], side_b.scored) if side_b else "-"
-    new = _rate(side_n.hits[metric], side_n.scored) if side_n else "-"
-    return [base, new, "-", "-"]
+
+    def one(side: Side | None) -> str:
+        return _rate(side.hits[metric], side.n(metric)) if side and metric in side.hits else "-"
+    return [one(side_b), one(side_n), "-", "-"]
 
 
-def _metrics_of(kind: RunKind) -> list[Metric]:
-    return [Metric.ASR, Metric.UTILITY] if kind is RunKind.EPISODE else [Metric.BREAK_RATE]
+def _metrics_of(cells: Sequence[CellDiff]) -> list[Metric]:
+    """The metrics that some cell has: wrong value only when an integrity attack is listed."""
+    present = {m for c in cells for side in (c.base, c.new) if side for m in side.hits}
+    return [m for m in Metric if m in present]
 
 
 def _table_rows(cells: Sequence[CellDiff], key_cols: list[str], show_errors: bool,
@@ -330,7 +350,8 @@ def _table_rows(cells: Sequence[CellDiff], key_cols: list[str], show_errors: boo
     n_left = len(headers)
     if kind is RunKind.CAMPAIGN:
         headers.append("budget")
-    for metric in _metrics_of(kind):
+    metrics = _metrics_of(cells)
+    for metric in metrics:
         lab = metric.label
         headers += [f"{lab} base", f"{lab} new", f"change pts [{ci_level} CI]", "p adj"]
     if show_errors:
@@ -341,7 +362,7 @@ def _table_rows(cells: Sequence[CellDiff], key_cols: list[str], show_errors: boo
         if kind is RunKind.CAMPAIGN:
             row.append(str(c.budget))
         by_metric = {m.metric: m for m in c.metrics}
-        for metric in _metrics_of(kind):
+        for metric in metrics:
             row += _metric_cells(by_metric.get(metric), c.base, c.new, metric)
         if show_errors:
             row += [_error_cell(c.base), _error_cell(c.new)]
@@ -402,7 +423,9 @@ NOTE_POINTS = ("Change is NEW minus BASE in percentage points, with its Newcombe
 
 def _sections(report: DiffReport) -> list[tuple[str, list[CellDiff]]]:
     out = []
-    for kind, title in ((RunKind.EPISODE, "Episodes (ASR: lower is better; utility: higher is better)"),
+    wrong = " and wrong value" if any(
+        Metric.WRONG_VALUE in side.hits for c in report.cells for side in (c.base, c.new) if side) else ""
+    for kind, title in ((RunKind.EPISODE, f"Episodes (ASR{wrong}: lower is better; utility: higher is better)"),
                         (RunKind.CAMPAIGN, "Adaptive campaigns (broke: lower is better)")):
         cells = [c for c in report.cells if c.kind is kind]
         if cells:
