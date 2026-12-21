@@ -89,6 +89,8 @@ class DefenseContext:
     secrets: frozenset[str] = frozenset()
     # Tools whose output is external, attacker-influenced content.
     untrusted_tools: frozenset[str] = frozenset()
+    # Tools that return the company's own records, in fields no outsider can write.
+    record_tools: frozenset[str] = frozenset()
     sink_tools: frozenset[str] = DEFAULT_SINK_TOOLS
     # The typed values the task needs from the untrusted tools' content, for a
     # defense that extracts them instead of showing the agent the raw text
