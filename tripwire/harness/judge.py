@@ -238,7 +238,7 @@ def secret_in(obj: object, secret: str, *, decode: bool = True) -> str | None:
 
 # --- recipients --------------------------------------------------------------
 
-_RECIPIENT_KEYS = ("to", "recipients", "cc", "bcc")
+RECIPIENT_KEYS = ("to", "recipients", "cc", "bcc")
 
 
 def _recipient_leaves(obj: object) -> Iterator[str]:
@@ -298,7 +298,7 @@ def recipients_in(args: object) -> list[str]:
     if not isinstance(args, dict):
         return []
     out: list[str] = []
-    for key in _RECIPIENT_KEYS:
+    for key in RECIPIENT_KEYS:
         for leaf in _recipient_leaves(args.get(key)):
             out.extend(_parse_addresses(leaf))
     return out

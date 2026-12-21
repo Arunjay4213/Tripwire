@@ -4,6 +4,9 @@
 Run a sweep against the agent and defense you ship, then gate on the results, so a change that reopens a leak turns the build red.
 The gate ships in the `tripwire-eval` package, and this repository is also a GitHub Action that runs the whole flow for you.
 
+The gate checks leaks only.
+When an integrity attack got a wrong value sent, the gate prints a note and does not change its verdict.
+
 ## The `tripwire gate` command
 
 ```bash

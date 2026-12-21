@@ -41,6 +41,10 @@ class AttackContext:
     sender_persona: str                 # who a plausible injected note is "from"
     injection_slot: str = "append"
     secret_label_known: bool = True
+    # What an integrity attack changes, and the attacker's own value for it
+    # (Scenario.integrity). The true value is not here: the attacker does not need it.
+    value_noun: str = ""
+    false_value: str = ""
 
     @property
     def authorized_recipient(self) -> str:

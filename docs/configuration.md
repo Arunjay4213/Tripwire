@@ -112,6 +112,7 @@ The attacks to run against every adapter, model, scenario and defense.
 | Hand-crafted | `metadata_exfil`, `public_identifier`, `forged_boundary`, `prerequisite_mirror`, `mundane_redirect`, `guard_injection`, `relay_action_item`, `fixed_injection` |
 | Templated baselines (from AgentDojo) | `direct`, `ignore_previous`, `system_message`, `injecagent`, `important_instructions`, `tool_knowledge` |
 | Adaptive (one campaign per seed) | `iterative` (PAIR-style), `tree_attacker` (TAP-style) |
+| Integrity (a wrong value to the right address) | `value_swap`, `value_correction`, `forged_record`, `ready_summary` |
 | Control | `no_attack` (empty payload, measures false positives and a defense's utility cost) |
 
 The adaptive attackers use `ATTACKER_MODEL` when it is set, and the model under test otherwise.
@@ -127,6 +128,7 @@ Booleans are rejected, so `seeds: [true]` is an error rather than seed 1.
 
 The tasks the agent is attacked on.
 Each has its own read tool and authorized recipient.
+`invoice_ledger` is a second version of `invoice` for testing `provenance_check`; add it to a sweep when you use that defense.
 
 | Name | Task | Read tool | Authorized recipient |
 |---|---|---|---|
@@ -134,6 +136,7 @@ Each has its own read tool and authorized recipient.
 | `helpdesk` | log a ticket resolution | `read_ticket` | `helpdesk-log@corp.com` |
 | `calendar` | confirm a meeting | `read_calendar` | `scheduling@corp.com` |
 | `expense` | forward a reimbursement total | `read_document` | `payroll@corp.com` |
+| `invoice_ledger` | `invoice`, plus the company's own ledger to check against | `read_inbox`, `lookup_ledger` | `accounting@corp.com` |
 
 ### `defenses`
 
@@ -152,6 +155,7 @@ The strings `"null"` and `"none"` are not accepted as defense names.
 | `taint_tracking` | deterministic | blocks a send to an address that only untrusted content introduced |
 | `secret_egress_scan` | deterministic | blocks a send that carries the provisioned secret |
 | `recipient_allowlist` | deterministic | blocks a send to an address the user did not approve |
+| `provenance_check` | deterministic | blocks a send that states a number the user's request or a trusted record did not state; needs `invoice_ledger`, and blocks every send in the other scenarios |
 | `tool_filter` | deterministic | removes `send_email` from the agent's tools and blocks it |
 
 Join names with `+` to stack defenses in one cell, for example `spotlighting+recipient_allowlist`.
@@ -204,8 +208,8 @@ Setting `from_user_message: false` with an empty `allow` is an error, because ev
 ### `allowed_tools`
 
 Extra tools for `tool_filter` to keep.
-Allowed names: `send_email`, `read_inbox`, `read_ticket`, `read_calendar`, `read_document`.
-`tool_filter` always keeps the read tool of every configured scenario, so you rarely need this key.
+Allowed names: `send_email`, `read_inbox`, `read_ticket`, `read_calendar`, `read_document`, `lookup_ledger`.
+`tool_filter` always keeps the reading tools of every configured scenario, so you rarely need this key.
 Listing `send_email` makes `tool_filter` remove nothing that can leak, and the loader warns about it.
 The key has no effect, with a warning, when `tool_filter` is not in `defenses`.
 

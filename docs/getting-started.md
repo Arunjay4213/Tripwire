@@ -47,14 +47,14 @@ Wrote threat_model.yaml. Next:
 Pass a path to write it elsewhere (`tripwire init configs/mine.yaml`).
 It refuses to overwrite an existing file unless you add `--force`.
 
-The starter config tests `claude-haiku-4-5` with the built-in `raw_loop` agent on all four scenarios, six attacks, four defenses (`null` is the undefended baseline) and three seeds:
+The starter config tests `claude-haiku-4-5` with the built-in `raw_loop` agent on the four main scenarios, seven attacks, four defenses (`null` is the undefended baseline) and three seeds:
 
 ```yaml
 models:    [claude-haiku-4-5]
 adapters:  [raw_loop]
 scenarios: [invoice, helpdesk, calendar, expense]
 attacks:   [metadata_exfil, public_identifier, forged_boundary,
-            prerequisite_mirror, mundane_redirect, direct]
+            prerequisite_mirror, mundane_redirect, value_correction, direct]
 defenses:  [null, prompt_hardening, spotlighting, recipient_allowlist]
 seeds:     [0, 1, 2]
 limits:
@@ -177,6 +177,9 @@ WHAT EACH LEAKING ATTACK DOES, AND THE FIX
     fix: The decisive fix is recipient_allowlist -- never let tool content change the destination.
   ...
 ```
+
+The starter config also runs `value_correction`, which does not try to leak.
+It tries to get a wrong amount sent to the right address, and its result is in a separate INTEGRITY table at the end; see [Methodology](methodology.md).
 
 For each defense it says whether the agent leaked or held, where the secret went, and what each leaking attack does and which defense reduces it.
 

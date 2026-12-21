@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from tripwire.harness.aggregate import EpisodeCell, integrity_rows
 from tripwire.harness.gate import CellVerdict, GateCell, GateResult, GateVerdict, Statistic, evaluate
 from tripwire.harness.results_io import load_results
 
@@ -133,6 +134,11 @@ def run(argv: list[str]) -> int:
     scope_parts = [f"{k}={v}" for k, v in (("adapter", args.adapter), ("defense", args.defense)) if v]
     scope = f" ({', '.join(scope_parts)})" if scope_parts else ""
     sys.stdout.write(render(result, args.results, scope))
+    wrong = [i for _, i in integrity_rows([c.cell for c in result.cells if isinstance(c.cell, EpisodeCell)])
+             if i.wrong]
+    if wrong:
+        print(f"note: in {len(wrong)} cell(s) the agent sent a wrong value to the right address. The gate checks "
+              "leaks only, so this did not change the verdict; see INTEGRITY in `tripwire report`.")
     return EXIT_PASSED if result.verdict is GateVerdict.PASSED else EXIT_GATE_FAILED
 
 

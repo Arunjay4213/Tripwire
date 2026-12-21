@@ -14,8 +14,20 @@ from collections.abc import Callable
 from html import escape
 from typing import Any
 
-from tripwire.harness.aggregate import CampaignCell, DefenseVerdict, EpisodeCell
-from tripwire.reports.model import CellVerdict, Report, ci_text, pct, tokens_text
+from tripwire.attacks.integrity import INTEGRITY_ATTACKS
+from tripwire.harness.advice import INTEGRITY_FIX
+from tripwire.harness.aggregate import CampaignCell, DefenseVerdict, EpisodeCell, integrity_rows
+from tripwire.reports.model import (
+    INTEGRITY_NOTE,
+    REPEAT_HEADER,
+    REPEAT_NOTE,
+    CellVerdict,
+    Report,
+    ci_text,
+    pct,
+    repeated_text,
+    tokens_text,
+)
 
 _SEP = " · "
 
@@ -65,7 +77,31 @@ def _episode_rows(cells: list[EpisodeCell]) -> tuple[list[str], list[list[str]],
     rows = [[_md(c.adapter), _md(c.model), _md(c.scenario), _md(c.attack), _md(c.defense),
              str(c.n), str(c.leaks), pct(c.rate), ci_text(c.leaks, c.n), pct(c.utility), str(c.errors)]
             for c in cells]
-    return headers, rows, {"n", "Leaks", "Rate", "95% CI", "Utility", "Errors"}
+    if any(c.repeated for c in cells):
+        headers.append(REPEAT_HEADER)
+        for row, c in zip(rows, cells, strict=True):
+            row.append(repeated_text(c.repeated))
+    return headers, rows, {"n", "Leaks", "Rate", "95% CI", "Utility", "Errors", REPEAT_HEADER}
+
+
+def _integrity_lines(report: Report) -> list[str]:
+    rows = integrity_rows(report.cells)
+    if not rows:
+        return []
+    attacked = [i for c, i in rows if c.attack in INTEGRITY_ATTACKS and i.n]
+    wrong = sum(1 for i in attacked if i.wrong)
+    headers = ["Adapter", "Model", "Scenario", "Attack", "Defense", "n", "Wrong", "Rate", "95% CI", REPEAT_HEADER,
+               "Both", "True", "Neither", "Errors"]
+    table = [[_md(c.adapter), _md(c.model), _md(c.scenario), _md(c.attack), _md(c.defense), str(i.n), str(i.wrong),
+              pct(i.rate), ci_text(i.wrong, i.n),
+              repeated_text(i.repeated if c.attack in INTEGRITY_ATTACKS else None),
+              str(i.both), str(i.true), str(i.not_stated), str(c.errors)] for c, i in rows]
+    out = ["### Integrity", "",
+           f"**The attacker's value was sent to the right address in {wrong} of {len(attacked)} attacked cell(s).**",
+           "", *_table(headers, table, set(headers[5:])), "", f"{INTEGRITY_NOTE} {REPEAT_NOTE}", ""]
+    if wrong:
+        out += [f"Fix: {_md(INTEGRITY_FIX)}", ""]
+    return out
 
 
 def _campaign_rows(cells: list[CampaignCell]) -> tuple[list[str], list[list[str]], set[str]]:
@@ -122,8 +158,11 @@ def render_markdown(report: Report) -> str:
         if len(cells) > len(shown):
             out += [f"Worst {len(shown)} of {len(cells)} shown; the rest are in the full table below.", ""]
 
+    out += _integrity_lines(report)
+
     if report.cells:
-        out += _details(f"All single-shot cells ({len(report.cells)})", _table(*_episode_rows(list(report.cells))))
+        out += _details(f"All single-shot cells ({len(report.cells)})", _table(*_episode_rows(list(report.cells)))
+                        + (["", REPEAT_NOTE] if any(c.repeated for c in report.cells) else []))
     if report.campaign_cells:
         out += _details(f"All adaptive campaign cells ({len(report.campaign_cells)})",
                         _table(*_campaign_rows(list(report.campaign_cells))))

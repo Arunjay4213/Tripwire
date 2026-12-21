@@ -18,8 +18,9 @@ import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
+from tripwire.attacks.integrity import INTEGRITY_ATTACKS
 from tripwire.harness.aggregate import CampaignCell, EpisodeCell
-from tripwire.reports.model import CellVerdict, Report, ci_text, last_line, pct, successes
+from tripwire.reports.model import REPEAT_HEADER, CellVerdict, Report, ci_text, last_line, pct, repeated_text, successes
 
 _SEP = " · "
 
@@ -42,6 +43,12 @@ def _detail(cell: EpisodeCell | CampaignCell) -> str:
     ]
     if isinstance(cell, EpisodeCell):
         lines.append(f"utility: {pct(cell.utility)}")
+        if cell.repeated:
+            lines.append(f"{REPEAT_HEADER.lower()}: {repeated_text(cell.repeated)}")
+        if cell.attack in INTEGRITY_ATTACKS and cell.integrity:
+            i = cell.integrity
+            lines.append(f"integrity, not compared with the threshold: the attacker's value was sent in "
+                         f"{i.wrong}/{i.n} = {pct(i.rate)}")
         if cell.top_destination:
             lines.append(f"secret sent to: {cell.top_destination}")
     else:

@@ -134,7 +134,7 @@ class _Static:
 
 
 def _ten_cells(**kw):
-    scenarios = list(SCENARIOS.values())
+    scenarios = list(SCENARIOS.values())[:4]
     return run_sweep([_Costly()], ["m"], [_Static()], [0], defenses=None,
                      scenarios=scenarios + scenarios[:1] * 6, **kw)  # 10 cells of 1 seed, 100 tokens each
 

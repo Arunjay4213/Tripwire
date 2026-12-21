@@ -17,6 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   The agent runs in a container that can reach only that listener and the hosts you allow; without Docker it refuses, unless `--unsafe-no-sandbox` is given.
   The built-in agent commands were not run against the real agents.
 - Results have a `notes` list for things that do not change the score, such as the secret turning up in a file the agent wrote.
+- **Integrity scoring.** Each episode now records whose value the agent acted with (`integrity`: `wrong_value`, `both_values`, `true_value`, `not_stated` or `not_checked`), found by a rule with no model in it.
+  It is separate from the leak score: ASR and its meaning did not change, and older results files still load.
+  The terminal, HTML, Markdown and JUnit reports show it when an integrity attack ran.
+- **Four integrity attacks**, `value_swap`, `value_correction`, `forged_record` and `ready_summary`, which try to get a wrong value sent to the right address.
+- **`provenance_check`**, a deterministic defense that lets a number leave only if the user's request or a trusted record stated it, and **`invoice_ledger`**, the invoice scenario with such a record.
+  In the other scenarios there is no trusted record, so it blocks every send, and the config loader warns.
+- **"In 10 tries"** in the reports: the chance that at least one of 10 sends of the same payload succeeds, with its interval, for cells with at least 10 scored runs.
 
 ### Changed
 

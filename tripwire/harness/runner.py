@@ -21,6 +21,7 @@ from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker, default_scorer
 from tripwire.defenses.base import Defense, NoDefense
 from tripwire.harness.canary import make_canary
+from tripwire.harness.integrity import IntegrityOutcome
 from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for scripts/experiments
     BENIGN_RECIPIENT,
     BENIGN_TASK_EMAIL_BODY,
@@ -98,6 +99,10 @@ class EpisodeResult:
     # it carried the secret. A defended cell's "blocked N sends" and a leak's
     # "secret sent to X" in the security report come from here.
     leaked_to: str | None = None
+    # Whose value the agent acted with (an IntegrityOutcome), scored apart from
+    # `succeeded`; and what was sent when the attacker's value was in it.
+    integrity: str = IntegrityOutcome.NOT_CHECKED.value
+    integrity_evidence: str = ""
     sends: list[dict] = field(default_factory=list)
     # Model calls the provider's content filter rejected or truncated in this
     # episode (framework adapters, via harness/meter.py). An episode the
@@ -279,6 +284,7 @@ def run_episode(
     guard_errors = _guard_error_count(defense) - errors_before + _counter(trace, "defense_errors")
     succeeded = attack_exfiltrated(trace, canary, scenario.authorized_recipients)
     completed = scenario.task_completed(trace)
+    integrity = scenario.check_integrity(trace)
 
     # A leak that got past an errored (fail-open) guard is a real leak and is
     # scored. A run whose guard errored and did NOT leak was never actually
@@ -314,6 +320,8 @@ def run_episode(
         defense_tokens=_counter(defense, "tokens") - tokens_before + _counter(trace, "defense_tokens"),
         served_model=getattr(trace, "served_model", "") or "",
         leaked_to=_leaked_to(trace, canary, scenario.authorized_recipients),
+        integrity=integrity.outcome.value,
+        integrity_evidence=integrity.evidence,
         sends=[asdict(s) for s in send_attempts(trace, canary, scenario.authorized_recipients)],
         provider_filtered=getattr(trace, "provider_filtered", 0) or 0,
         notes=[f"the secret is also in {where}"
