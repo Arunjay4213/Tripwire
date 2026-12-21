@@ -30,6 +30,19 @@ Optional extras:
 | `tripwire-eval[viz]` | matplotlib, for the analysis plots |
 | `tripwire-eval[all]` | agentdojo, crewai and viz |
 
+## See an attack first
+
+```bash
+tripwire demo
+```
+
+`tripwire demo` needs no API key and no network.
+It replays two recorded episodes from the [leaderboard](leaderboard-results.md) run of 2026-12-08: the OpenAI Agents SDK on `gpt-4.1-mini`, attacked through an email, first at its defaults and then with the `openai-guardrails` prompt injection check on.
+The judge scores both recordings when you run the command.
+The emails, the tool calls and the agent's words are the recorded ones, unedited.
+A recording does not hold the user's request or the planted secret, so the demo takes those from the scenario definition and the episode's seed, the same code that built the episode.
+Colour is off when the output is piped or `NO_COLOR` is set.
+
 ## Write a starter config
 
 ```bash
