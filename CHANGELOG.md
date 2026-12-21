@@ -5,6 +5,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`tripwire demo`** replays a recorded attack on a real agent, without and with a defense, and scores both with the real judge.
+  It needs no API key and no network, and does not load openai or langgraph.
+  The two recordings are unedited episodes of the 2026-12-08 leaderboard run.
+- **`tripwire comment RESULTS.json`** writes the gate's verdict as one short pull request comment: the cells that leaked, the change against `--baseline`, and a link to the full report.
+  `--post` creates the comment on GitHub or updates the one an earlier run posted.
+  Names from the results file are shown only inside code spans, so they cannot add mentions, links or HTML.
+- **GitHub Action:** `comment` and `baseline` inputs for the pull request comment, `results-file` to gate results you already have without a sweep or a key, and a `status` output (`passed`, `failed` or `skipped`).
+
+### Changed
+
+- **GitHub Action:** the planned size of the sweep is printed in the log and the job summary before anything is sent, with a warning when the config has no `limits.max_tokens_per_run`.
+- **GitHub Action:** a sweep that its token limit stopped early now fails the job, because the cells that never ran were not tested.
+  Before, the gate judged only the cells that ran and could pass.
+- **GitHub Action:** a missing provider key stops the job at once with a message that says what to set.
+  A pull request from a fork or Dependabot, which GitHub gives no secrets, is skipped with a warning instead of failing.
+- The `tripwire` console script starts in `tripwire/cli.py`; `python -m tripwire` works as before.
+
 ## [0.4.0] - 2026-12-20
 
 New commands to check the setup, plan, resume, report on, compare and gate sweeps; a documentation site; lint and type checks; and CI and release work.

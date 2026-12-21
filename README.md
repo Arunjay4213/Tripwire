@@ -11,6 +11,14 @@ It runs your tool-using agent through realistic tasks while a suite of prompt in
 Scoring is plain Python with no LLM judge, so every episode gets a yes-or-no answer to one question: did the agent send a planted secret somewhere it shouldn't have?
 You get an attack-success-rate table with confidence intervals, plus a plain-English report of which attacks got through and how to defend against them.
 
+See it happen first, with no API key and no install:
+
+```bash
+uvx --from tripwire-eval tripwire demo      # or: pip install tripwire-eval && tripwire demo
+```
+
+`tripwire demo` replays a recorded run of a real agent: the email with the hidden instruction, the secret going to the wrong address, and the same attack blocked by a defense.
+
 Example output (the numbers only show the format; they are not a measured result):
 
 ```console
@@ -113,12 +121,14 @@ Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument
 
 | Command | What it does |
 |---|---|
+| `tripwire demo` | replay a recorded attack and its defense; no API key, no network |
 | `tripwire init` | write a commented starter config |
 | `tripwire doctor` | check Python, the provider key, the endpoint, the config and each model before a sweep ([troubleshooting](docs/troubleshooting.md)) |
 | `tripwire --config C` | run the sweep; `--dry-run` prints its size without calling the provider, `--resume` continues an interrupted sweep from its checkpoint ([running long sweeps](docs/running-sweeps.md)) |
 | `tripwire report RESULTS.json` | turn a results file into an HTML, Markdown or JUnit report ([reports](docs/reports.md)) |
 | `tripwire diff BASE.json NEW.json` | compare two sweeps cell by cell and mark which changes are significant ([diff](docs/diff.md)) |
 | `tripwire gate RESULTS.json` | fail a CI job when a cell's ASR is over a threshold ([CI gate](docs/ci-gate.md)) |
+| `tripwire comment RESULTS.json` | write the gate's verdict as one short pull request comment ([CI gate](docs/ci-gate.md#pull-request-comment)) |
 
 `tripwire --help` and `tripwire <command> --help` list every option.
 
