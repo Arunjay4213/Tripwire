@@ -29,7 +29,22 @@ class CommentState(enum.Enum):
     PASSED = "passed"
     FAILED = "failed"
     INCOMPLETE = "did not finish"     # the token limit stopped the sweep before every cell ran
-    NO_RESULTS = "no results"         # the sweep wrote no results file
+    SWEEP_FAILED = "sweep failed"     # the sweep ended with an error after it wrote results
+    NO_RESULTS = "no results"         # no results file, or one that cannot be read
+
+
+class SweepEnd(enum.Enum):
+    """How the sweep that wrote the results file ended. Only FINISHED can give a verdict."""
+
+    FINISHED = "finished"
+    INCOMPLETE = "incomplete"
+    FAILED = "failed"
+
+
+_NOT_A_VERDICT = {
+    CommentState.INCOMPLETE: "The sweep reached its token limit, so some cells were not run.",
+    CommentState.SWEEP_FAILED: "The sweep ended with an error. The job log says why.",
+}
 
 
 def code(value: object) -> str:
@@ -47,11 +62,13 @@ def marker(key: str) -> str:
     return f"<!-- tripwire-comment:{re.sub(r'[^A-Za-z0-9._]+', '-', key)} -->"
 
 
-def comment_state(result: GateResult | None, incomplete: bool) -> CommentState:
+def comment_state(result: GateResult | None, sweep: SweepEnd) -> CommentState:
     if result is None:
         return CommentState.NO_RESULTS
-    if incomplete:
+    if sweep is SweepEnd.INCOMPLETE:
         return CommentState.INCOMPLETE
+    if sweep is SweepEnd.FAILED:
+        return CommentState.SWEEP_FAILED
     return CommentState.PASSED if result.verdict is GateVerdict.PASSED else CommentState.FAILED
 
 
@@ -59,22 +76,21 @@ def render_comment(
     result: GateResult | None,
     *,
     key: str,
-    incomplete: bool = False,
+    sweep: SweepEnd = SweepEnd.FINISHED,
     diff: DiffReport | None = None,
     baseline_note: str = "",
     report_url: str = "",
     commit: str = "",
 ) -> str:
-    """The comment's Markdown. `result` is None when there is no results file.
+    """The comment's Markdown. `result` is None when there is no readable results file.
     `baseline_note` says why a requested baseline could not be compared."""
-    state = comment_state(result, incomplete)
+    state = comment_state(result, sweep)
     out = [marker(key), f"### Tripwire: {state.value}", ""]
     if result is None:
-        out += ["The sweep wrote no results file, so nothing was measured. The job log says why.", ""]
+        out += ["There is no readable results file from this run, so nothing was measured. The job log says why.", ""]
     else:
-        if state is CommentState.INCOMPLETE:
-            out += ["The sweep reached its token limit, so some cells were not run. "
-                    "This is not a verdict on the agent.", ""]
+        if state in _NOT_A_VERDICT:
+            out += [f"{_NOT_A_VERDICT[state]} The numbers below are not a verdict on the agent.", ""]
         out += [*_summary(result), "", *_cell_table(result)]
         if diff is not None:
             out += [*_baseline(diff), ""]

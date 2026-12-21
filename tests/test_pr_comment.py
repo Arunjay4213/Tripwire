@@ -80,10 +80,12 @@ def test_a_wrong_value_fails_and_is_named(comment):
 
 def test_passed_incomplete_and_missing_results_each_say_so(comment):
     assert "### Tripwire: passed" in comment(_runs(0, 5))[1]
-    out = comment(_runs(0, 5), "--incomplete")[1]
+    out = comment(_runs(0, 5), "--sweep", "failed")[1]
+    assert "### Tripwire: sweep failed" in out and "not a verdict" in out and "passed" not in out
+    out = comment(_runs(0, 5), "--sweep", "incomplete")[1]
     assert "### Tripwire: did not finish" in out and "not a verdict" in out
     exit_code, out, err = comment(None)
-    assert exit_code == 0 and "### Tripwire: no results" in out and "no results file at" in err
+    assert exit_code == 0 and "### Tripwire: no results" in out and "results file not found" in err
 
 
 def test_errors_are_counted_but_their_text_is_left_out(comment):
@@ -112,6 +114,7 @@ def test_baseline_shows_what_changed_in_the_gated_cells(comment, tmp_path):
     assert "- Worse: `metadata_exfil`: ASR 0/10 to 10/10\n" in out
 
     assert "the baseline file does not exist" in comment(new, "--baseline", "nope.json")[1]
+    assert "this run's own results file" in comment(new, "--baseline", str(tmp_path / "new.json"))[1]
     base.write_text("{")
     exit_code, out, _ = comment(new, "--baseline", str(base))
     assert exit_code == 0 and "the baseline file cannot be read" in out

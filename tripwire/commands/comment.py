@@ -4,8 +4,9 @@
     tripwire comment results/results.json --baseline base.json --post      # create or update it
 
 Takes the same gate options as `tripwire gate`, so both reach the same verdict. A missing
-results file is not an error here: the comment then says that nothing was measured, so an
-old verdict never stays on the pull request after a sweep that failed.
+or unreadable results file is not an error here: the comment then says that nothing was
+measured, so an old verdict never stays on the pull request after a sweep that failed.
+`--sweep` says how the sweep ended; only a finished one can read as passed.
 
 `--post` runs inside GitHub Actions. It reads GITHUB_TOKEN, GITHUB_REPOSITORY and
 GITHUB_EVENT_PATH, and needs `pull-requests: write`. It updates the comment it posted
@@ -27,9 +28,9 @@ from tripwire.commands.gate import add_gate_options
 from tripwire.harness.gate import evaluate
 from tripwire.harness.results_io import load_results
 from tripwire.harness.runner import CampaignResult, EpisodeResult
-from tripwire.reports.pr_comment import marker, render_comment
+from tripwire.reports.pr_comment import SweepEnd, marker, render_comment
 
-EXIT_ERROR = 1  # a malformed results file, or the comment could not be posted
+EXIT_ERROR = 1  # the comment could not be posted
 
 # The author of every comment made with a workflow's GITHUB_TOKEN. Only its comments are
 # updated: anyone can write a comment that starts with the marker, and the token could
@@ -103,11 +104,14 @@ def post(pr: int, body: str, first_line: str) -> str:
     return f"Updated {_api('PATCH', f'/issues/comments/{existing}', {'body': body})['html_url']}"
 
 
-def _baseline_diff(path: str, new: Results, defense: str | None, adapter: str | None) -> tuple[DiffReport | None, str]:
+def _baseline_diff(path: str, new_path: str, new: Results, defense: str | None,
+                   adapter: str | None) -> tuple[DiffReport | None, str]:
     """The diff against the baseline over the gated cells, or None and the reason.
     The baseline only informs, so a bad one never hides the verdict."""
     if not os.path.isfile(path):
         return None, "the baseline file does not exist"
+    if os.path.samefile(path, new_path):
+        return None, "the baseline is this run's own results file"
     try:
         base = load_results(path)
     except ValueError as e:
@@ -128,7 +132,7 @@ def main(argv: list[str]) -> None:
         description="Write the gate's verdict as a short pull request comment, and with --post create "
                     "or update it on GitHub.",
         epilog="The exit code does not depend on the verdict (use `tripwire gate` for that): 0 done, "
-               f"{EXIT_ERROR} the results file is malformed or the comment could not be posted. "
+               f"{EXIT_ERROR} the comment could not be posted. "
                "See docs/ci-gate.md.",
     )
     parser.add_argument("results", metavar="RESULTS.json",
@@ -136,8 +140,9 @@ def main(argv: list[str]) -> None:
     add_gate_options(parser)
     parser.add_argument("--baseline", metavar="BASE.json",
                         help="earlier results file to compare with, as `tripwire diff` does")
-    parser.add_argument("--incomplete", action="store_true",
-                        help="say that the token limit stopped the sweep before every cell ran")
+    parser.add_argument("--sweep", choices=[s.value for s in SweepEnd], default=SweepEnd.FINISHED.value,
+                        help="how the sweep that wrote RESULTS.json ended; incomplete (the token limit stopped "
+                             "it) and failed never read as passed (default finished)")
     parser.add_argument("--key", default="tripwire",
                         help="names the comment; use one per Tripwire job on the same pull request")
     parser.add_argument("--post", action="store_true",
@@ -148,22 +153,19 @@ def main(argv: list[str]) -> None:
 
     result = diff = None
     note = ""
-    if os.path.isfile(args.results):
-        try:
-            results = load_results(args.results)
-        except ValueError as e:
-            print(f"tripwire comment: {e}", file=sys.stderr)
-            sys.exit(EXIT_ERROR)
+    try:
+        results = load_results(args.results)
+    except ValueError as e:
+        print(f"tripwire comment: {e}", file=sys.stderr)
+    else:
         result = evaluate(*results, args.threshold, defense=args.defense, adapter=args.adapter,
                           min_n=args.min_n, use_upper_bound=args.use_upper_bound,
                           max_error_rate=args.max_error_rate)
         if args.baseline:
-            diff, note = _baseline_diff(args.baseline, results, args.defense, args.adapter)
-    else:
-        print(f"tripwire comment: no results file at {args.results}", file=sys.stderr)
+            diff, note = _baseline_diff(args.baseline, args.results, results, args.defense, args.adapter)
 
     pull_request = _event().get("pull_request") or {}
-    body = render_comment(result, key=args.key, incomplete=args.incomplete, diff=diff, baseline_note=note,
+    body = render_comment(result, key=args.key, sweep=SweepEnd(args.sweep), diff=diff, baseline_note=note,
                           report_url=_run_url(), commit=pull_request.get("head", {}).get("sha", ""))
     if not args.post:
         sys.stdout.write(body)

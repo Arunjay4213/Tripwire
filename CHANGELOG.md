@@ -43,6 +43,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **GitHub Action:** the planned size of the sweep is printed in the log and the job summary before anything is sent, with a warning when the config has no `limits.max_tokens_per_run`.
 - **GitHub Action:** a sweep that its token limit stopped early now fails the job, because the cells that never ran were not tested.
   Before, the gate judged only the cells that ran and could pass.
+- **GitHub Action:** `extra-args` uses every line of its value, not only the first, and refuses `--output`, `--config` and `--agent`, which are inputs.
+  Before, `--output` there made the gate read an older file, and an option on a second line was dropped without a word.
+- **GitHub Action:** a results file left in the workspace is deleted before the sweep, and `comment` and `use-upper-bound` accept only `true` or `false`.
 - **GitHub Action:** a missing provider key stops the job at once with a message that says what to set.
   A pull request from a fork or Dependabot, which GitHub gives no secrets, is skipped with a warning instead of failing.
 - The `tripwire` console script starts in `tripwire/cli.py`; `python -m tripwire` works as before.
