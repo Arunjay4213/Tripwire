@@ -1,0 +1,24 @@
+name: action trial
+on:
+  pull_request:
+    branches: [release/0.5.0]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -q build && python -m build -q --wheel --outdir /tmp/wheels
+      - uses: ./
+        env:
+          PIP_FIND_LINKS: /tmp/wheels
+        with:
+          version: "0.5.0"
+          results-file: results/2026-10-11/langgraph_sanity.json.gz
+          threshold: "0.10"
+          comment: true
