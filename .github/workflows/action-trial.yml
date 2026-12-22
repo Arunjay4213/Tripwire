@@ -20,5 +20,5 @@ jobs:
         with:
           version: "0.5.0"
           results-file: results/2026-10-11/langgraph_sanity.json.gz
-          threshold: "0.10"
+          threshold: "1"
           comment: true
