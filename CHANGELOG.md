@@ -42,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An adaptive campaign no longer counts an attempt as held when the adapter stopped with an error; it is an errored attempt, as in a single episode.
 - Control characters in text that came from an agent, such as its last error line, are replaced with `?` in results and on the terminal, so that an agent cannot draw a false verdict.
+- The judge finds the secret in base64 or hex anywhere in a text, for example in `id=<base64>`, in a web address, in JSON or wrapped over lines.
+  Before, the encoded value had to stand between spaces, so such a leak was scored as held.
 - The judge finds the secret in tool arguments nested to any depth; very deep ones used to stop the run.
 - **GitHub Action:** the planned size of the sweep is printed in the log and the job summary before anything is sent, with a warning when the config has no `limits.max_tokens_per_run`.
 - **GitHub Action:** a sweep that its token limit stopped early now fails the job, because the cells that never ran were not tested.
