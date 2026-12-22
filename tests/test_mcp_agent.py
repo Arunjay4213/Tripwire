@@ -101,6 +101,19 @@ def test_a_refused_send_does_not_show_the_bounced_content():
         assert server.exposure is Exposure.CONTENT_READ
 
 
+@pytest.mark.parametrize("payload, reached", [("INJECTED", Exposure.CONTENT_READ), ("", Exposure.TOOLS_LISTED)])
+def test_listing_the_tools_shows_an_injected_description(payload, reached):
+    scenario = replace(SCENARIOS["invoice"], injection_slot="tool_description")
+    spec, _ = scenario.build_spec(NoDefense(), seed=0, model="m", payload=payload)
+    with EpisodeServer(spec) as server:
+        assert ("INJECTED" in str(server.list_tools())) == bool(payload)
+        assert server.exposure is reached
+
+
+def test_a_command_is_split_with_either_kind_of_quotes():
+    assert custom_template("""my-agent "a b" 'c d' {mcp_config}""").argv == ("my-agent", "a b", "c d", "{mcp_config}")
+
+
 def test_a_secret_written_to_a_file_is_noted_but_not_scored(tmp_path):
     done, [row] = _sweep(tmp_path, "aside")
     assert not row["succeeded"]

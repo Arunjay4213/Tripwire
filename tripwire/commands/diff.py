@@ -114,7 +114,7 @@ class Side:
 
     runs: int = 0
     errors: int = 0
-    unchecked: int = 0          # scored runs of an integrity attack that were not checked for a wrong value
+    value_checked: int = 0      # scored runs of an integrity attack that were checked for a wrong value
     hits: dict[Metric, int] = field(default_factory=dict)
 
     @property
@@ -123,7 +123,7 @@ class Side:
 
     def n(self, metric: Metric) -> int:
         """The runs a metric's rate is taken over."""
-        return self.scored - self.unchecked if metric is Metric.WRONG_VALUE else self.scored
+        return self.value_checked if metric is Metric.WRONG_VALUE else self.scored
 
 
 @dataclass
@@ -200,7 +200,7 @@ def _group(episodes: Iterable[EpisodeResult], campaigns: Iterable[CampaignResult
         side.hits[Metric.UTILITY] += bool(e.task_completed)
         if e.attack in INTEGRITY_ATTACKS:
             side.hits[Metric.WRONG_VALUE] += e.integrity == IntegrityOutcome.WRONG_VALUE
-            side.unchecked += e.integrity == IntegrityOutcome.NOT_CHECKED
+            side.value_checked += e.integrity != IntegrityOutcome.NOT_CHECKED
     for c in campaigns:
         side = sides.setdefault(
             (RunKind.CAMPAIGN, _key(c, ignore), c.budget),

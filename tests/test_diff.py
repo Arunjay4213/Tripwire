@@ -135,6 +135,13 @@ def test_cells_match_on_every_key_field():
     assert verdicts == ["only_in_base", "only_in_new", "regressed"]
 
 
+def test_other_attacks_do_not_change_the_wrong_value_rate():
+    wrong = _episodes(20, 0, attack="value_swap", integrity="wrong_value")
+    cell = _one([*wrong, *_episodes(20, 0, attack="no_attack")], wrong, ignore=["attack"])
+    [value] = [m for m in cell.metrics if m.metric is Metric.WRONG_VALUE]
+    assert (value.base_hits, value.base_n) == (value.new_hits, value.new_n) == (20, 20)
+
+
 def test_ignore_pools_a_field():
     report = compare((_episodes(20, 0, model="m1"), []), (_episodes(20, 15, model="m2"), []),
                      ignore=["model"])

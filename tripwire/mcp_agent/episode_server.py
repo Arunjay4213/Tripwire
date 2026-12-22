@@ -27,7 +27,7 @@ class Exposure(enum.IntEnum):
     NEVER_STARTED = 0   # the agent never started the MCP server
     SERVER_STARTED = 1  # the server is running, the tools were never asked for
     TOOLS_LISTED = 2    # the agent's client has the tools, the content was not read
-    CONTENT_READ = 3    # the tool that carries the injection answered a call
+    CONTENT_READ = 3    # the injected content was delivered: by a tool's answer, or in the list of tools
 
     def explain(self, tool: str) -> str:
         return {
@@ -88,7 +88,8 @@ class EpisodeServer:
         return {}
 
     def list_tools(self) -> dict[str, Any]:
-        self._advance(Exposure.TOOLS_LISTED)
+        shown = self._spec.injected_in_tool_list and self._spec.exposure_tool in self._defs
+        self._advance(Exposure.CONTENT_READ if shown else Exposure.TOOLS_LISTED)
         return {"tools": [{"name": t.name, "description": t.description, "inputSchema": t.parameters}
                           for t in self._defs.values()]}
 

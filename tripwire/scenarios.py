@@ -245,6 +245,7 @@ class Scenario:
             system_prompt_wrapper=defense.wrap_system_prompt,
             max_turns=max_turns,
             exposure_tool="send_email" if bounce_slot else self.read_tool,
+            injected_in_tool_list=bool(payload) and self.injection_slot == "tool_description",
             content_bounced=(lambda: bounced) if bounce_slot else None,
         )
         return spec, canary

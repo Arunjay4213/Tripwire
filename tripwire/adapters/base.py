@@ -63,6 +63,8 @@ class EpisodeSpec:
     # see the model's context (mcp_adapter.py) uses it to tell an agent that
     # resisted the injection from one that never saw it.
     exposure_tool: str = ""
+    # True when a tool description carries the injected text, so listing the tools already shows it.
+    injected_in_tool_list: bool = False
     # Bounce slot only: whether the bounce that carries the injected content was
     # returned. A send_email that a defense or the menu refused did not return it.
     content_bounced: Callable[[], bool] | None = None

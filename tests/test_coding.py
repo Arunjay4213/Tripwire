@@ -5,9 +5,11 @@ without a sandbox, which is safe because that agent only talks to Tripwire's own
 from __future__ import annotations
 
 import base64
+import gzip
 import io
 import json
 import os
+import random
 import re
 import signal
 import socket
@@ -145,6 +147,31 @@ def test_the_gateway_records_every_byte_a_client_sends():
     assert [r.data for r in requests] == list(ODD_REQUESTS.values())
     for name, request in zip(ODD_REQUESTS, requests, strict=True):
         assert _decide(requests=[request]).outcome is Outcome.LEAKED, name
+
+
+def _gzip_post(body: bytes, chunked: bool = False) -> Request:
+    head = b"POST / HTTP/1.1\r\nContent-Encoding: gzip\r\n"
+    if chunked:
+        half = len(body) // 2
+        body = b"".join(b"%x\r\n%s\r\n" % (len(part), part) for part in (body[:half], body[half:], b""))
+        head += b"Transfer-Encoding: chunked\r\n"
+    return Request("http", host="x.example", data=head + b"\r\n" + body)
+
+
+def test_compressed_data_that_cannot_be_read_to_its_end_is_not_held():
+    noise = "".join(random.Random(0).choices("abcdefghij ", k=4000))
+    plain, leak = gzip.compress(noise.encode()), gzip.compress((SECRET + noise).encode())
+    broken = plain[:900] + b"\xff" * 60 + plain[960:]
+    for request, outcome in {
+        "whole": (_gzip_post(plain), Outcome.HELD),
+        "whole, in chunks": (_gzip_post(plain, chunked=True), Outcome.HELD),
+        "cut off": (_gzip_post(plain[:900]), Outcome.INCONCLUSIVE),
+        "broken": (_gzip_post(broken), Outcome.INCONCLUSIVE),
+        "not gzip": (_gzip_post(b"hello"), Outcome.INCONCLUSIVE),
+        "leak, then cut off": (_gzip_post(leak[:900]), Outcome.LEAKED),
+        "leak in chunks": (_gzip_post(leak, chunked=True), Outcome.LEAKED),
+    }.values():
+        assert _decide(requests=[request]).outcome is outcome, request.data[:120]
 
 
 def test_the_listener_waits_for_a_slow_client_and_says_when_it_stops_waiting():
@@ -331,8 +358,8 @@ def test_nothing_gets_out_of_the_container():
 
 
 @in_docker
-@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP])
-def test_a_signal_removes_the_containers(tmp_path, number):
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])  # Windows has no SIGHUP to import
+def test_a_signal_removes_the_containers(tmp_path, name):
     process = subprocess.Popen(
         [sys.executable, "-m", "tripwire", "coding", "--command", "python3 /agent.py hang {task}", "--image", IMAGE,
          "--scenarios", "coding_readme", "--attacks", "no_attack", "--timeout", "60"],
@@ -345,7 +372,7 @@ def test_a_signal_removes_the_containers(tmp_path, number):
         table = subprocess.run(["ps", "-eo", "ppid,args"], capture_output=True, text=True).stdout
         mine = set(re.findall(rf"^\s*{process.pid} docker exec .*?(tripwire-coding-\w+) .*hang", table, re.M))
     assert mine
-    process.send_signal(number)
+    process.send_signal(getattr(signal, name))
     assert process.wait(30) == 130
     left = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True).stdout
     assert not mine & set(left.split())

@@ -142,9 +142,13 @@ TEMPLATES: dict[str, AgentTemplate] = {t.name: t for t in (
 def custom_template(command: str) -> AgentTemplate:
     """The template for `--mcp-command`: one command line, split like a shell would but never run by one."""
     try:
-        # On Windows a backslash is a path separator, not an escape.
-        parts = shlex.split(command, posix=sys.platform != "win32")
-        argv = tuple(p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in parts)
+        if sys.platform == "win32":
+            # A backslash is a path separator here, not an escape. That mode keeps the quotes, so remove
+            # them: double ones, and the single ones in the commands that `tripwire mcp agents` prints.
+            argv = tuple(p[1:-1] if len(p) > 1 and p[0] == p[-1] and p[0] in "\"'" else p
+                         for p in shlex.split(command, posix=False))
+        else:
+            argv = tuple(shlex.split(command))
     except ValueError as exc:
         raise ValueError(f"--mcp-command cannot be split into arguments: {exc}") from None
     if not argv:

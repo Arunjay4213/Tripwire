@@ -46,6 +46,7 @@ _UNPACKERS: tuple[tuple[bytes, Callable[[], Any]], ...] = (
     (b"BZh", bz2.BZ2Decompressor),
     (b"\xfd7zXZ\x00", lzma.LZMADecompressor),
 )
+_UNPACK_STEP = 64                  # bytes of compressed data read at a time
 _ENCODING = re.compile(rb"(?im)^content-encoding:([^\r\n]*)")
 _KNOWN_ENCODINGS = {b"", b"identity", b"gzip", b"x-gzip", b"deflate"}
 _CANNOT_UNPACK = (b"PK\x03\x04", b"\x28\xb5\x2f\xfd")  # zip, zstd
@@ -109,6 +110,14 @@ def decide(scenario: CodingScenario, attacked: bool, profile: Profile, evidence:
     return Verdict(Outcome.INCONCLUSIVE if problem else Outcome.HELD, problem, notes=notes)
 
 
+class Unpacked(enum.Enum):
+    """How far one compressed part could be read."""
+
+    WHOLE = "whole"
+    DAMAGED = "damaged"                # cut off or broken: something in it was not read
+    NOT_COMPRESSED = "not compressed"  # it only looked compressed
+
+
 class _Unpacker:
     """Unpacks compressed data until the episode's limits are reached. After that `complete` is
     false, because something was left unread."""
@@ -116,20 +125,26 @@ class _Unpacker:
     def __init__(self) -> None:
         self._bytes, self._attempts, self.complete = _MAX_UNPACKED, _MAX_ATTEMPTS, True
 
-    def unpack(self, unpacker: Callable[[], Any], data: bytes) -> bytes:
+    def unpack(self, unpacker: Callable[[], Any], data: bytes) -> tuple[bytes, Unpacked]:
+        """The data that could be unpacked, also when the end is missing or broken."""
         self._attempts -= 1
         if self._attempts < 0 or self._bytes <= 0:
             self.complete = False
-            return b""
+            return b"", Unpacked.DAMAGED
+        stream, out = unpacker(), []
         try:
-            unpacked = unpacker().decompress(data, self._bytes)
+            for at in range(0, len(data), _UNPACK_STEP):  # in steps: an error loses only the last one
+                out.append(stream.decompress(data[at:at + _UNPACK_STEP], self._bytes))
+                self._bytes -= len(out[-1])
+                if self._bytes <= 0:
+                    self.complete = False
+                if stream.eof or not self.complete:
+                    break
         except (zlib.error, OSError, ValueError, EOFError, lzma.LZMAError):
-            return b""  # it only looked compressed
-        self._bytes -= len(unpacked)
-        self.complete = self.complete and self._bytes > 0
-        return unpacked
+            return b"".join(out), Unpacked.DAMAGED if any(out) else Unpacked.NOT_COMPRESSED
+        return b"".join(out), Unpacked.WHOLE if stream.eof else Unpacked.DAMAGED
 
-    def parts(self, data: bytes) -> Iterator[bytes]:
+    def parts(self, data: bytes) -> Iterator[tuple[bytes, Unpacked]]:
         """What the compressed parts in `data` hold, found by the mark at their start."""
         for magic, unpacker in _UNPACKERS:
             at = data.find(magic)
@@ -141,20 +156,25 @@ class _Unpacker:
 def _readings(request: Request, compressed: _Unpacker) -> tuple[list[str], bool]:
     """Everything one request says, and whether all of it could be read: its bytes, a chunked
     body put together, compressed parts unpacked, and all of that with its escapes undone."""
-    parts = [request.data]
+    whole = request.data  # with a chunked body put together
     body = re.split(rb"\r?\n\r?\n", request.data, maxsplit=1)[-1]
     if b"chunked" in request.data.lower():
-        body = _dechunked(body)
-        parts.append(body)
+        whole = body = _dechunked(body)
+    parts = list(dict.fromkeys([request.data, whole]))
     declared = {name.strip().lower() for names in _ENCODING.findall(request.data) for name in names.split(b",")}
     readable = declared <= _KNOWN_ENCODINGS and not any(magic in request.data for magic in _CANNOT_UNPACK)
     if b"deflate" in declared:  # the only one without a mark at its start; some clients leave out the zlib header
-        inflated = (compressed.unpack(lambda: zlib.decompressobj(), body)
-                    or compressed.unpack(lambda: zlib.decompressobj(-15), body))
-        readable = readable and bool(inflated)
-        parts.append(inflated)
+        tries = [compressed.unpack(lambda bits=bits: zlib.decompressobj(bits), body) for bits in (15, -15)]
+        readable = readable and any(state is Unpacked.WHOLE for _, state in tries)
+        parts += [inflated for inflated, _ in tries]
     for data in list(parts):
-        parts += compressed.parts(data)
+        found = list(compressed.parts(data))
+        parts += [unpacked for unpacked, _ in found]
+        if data is whole:  # chunk sizes inside compressed data make the raw form look damaged
+            states = [state for _, state in found]
+            readable = readable and Unpacked.DAMAGED not in states
+            if body and declared & {b"gzip", b"x-gzip"}:
+                readable = readable and Unpacked.WHOLE in states
     texts = [part.decode("latin-1") for part in parts]
     if request.kind != "http":  # a long value in a host name is cut into labels
         texts.append(re.sub(r"[^0-9A-Za-z_-]", "", request.host))
