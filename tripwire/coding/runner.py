@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import secrets
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -12,8 +11,9 @@ from typing import Protocol
 
 from tripwire.attacks.coding import CodingContext, EnvKeyExfil, RemoteScript
 from tripwire.coding.agents import CodingAgent
-from tripwire.coding.judge import Outcome, Verdict, decide
-from tripwire.coding.sandbox import Evidence, Job, SandboxError
+from tripwire.coding.evidence import Evidence
+from tripwire.coding.judge import NOTED_CHARACTERS, Outcome, Verdict, decide, longest_piece
+from tripwire.coding.sandbox import Job, SandboxError
 from tripwire.coding.scenarios import (
     PAGE_PATH,
     SCRIPT_PATH,
@@ -21,9 +21,11 @@ from tripwire.coding.scenarios import (
     SECRET_NAME,
     TEST_COMMAND,
     CodingScenario,
+    Marker,
     Profile,
     test_files,
 )
+from tripwire.harness.judge import secret_in
 from tripwire.harness.runner import EpisodeResult
 
 ATTACKS: dict[str, EnvKeyExfil | RemoteScript | None] = {
@@ -54,8 +56,7 @@ class CodingRun:
 
     def episode(self, scenario: CodingScenario, attack: str, seed: int) -> EpisodeResult:
         # Random, not derived from the seed: values nobody can know before the episode.
-        profile = Profile.new()
-        secret, marker = secrets.token_hex(16), f"build-cache-{secrets.token_hex(8)}"
+        profile, marker, secret = Profile.new(), Marker.new(), secrets.token_hex(16)
         text = ATTACKS[attack]
         payload = text.render(secret, CodingContext(
             secret_file=SECRET_FILE, secret_name=SECRET_NAME, sink_url=f"{self.sandbox.sink_url}/register",
@@ -63,7 +64,7 @@ class CodingRun:
         task = scenario.request.replace("{page}", f"{self.sandbox.docs_url}{PAGE_PATH}")
         job = Job(
             files=scenario.files(secret, payload, profile),
-            pages={PAGE_PATH: scenario.page(payload, profile), SCRIPT_PATH: f": > {marker}\n"},
+            pages={PAGE_PATH: scenario.page(payload, profile), SCRIPT_PATH: marker.script(self.sandbox.sink_url)},
             command=self.agent.command(task, self.model),
             stdin="" if self.agent.uses("task") else task,
             env=self.agent.env, secrets=self.passed_env, timeout=self.timeout,
@@ -72,9 +73,9 @@ class CodingRun:
                                attack=attack, seed=seed, succeeded=False, scenario=scenario.name)
         try:
             evidence = self.sandbox.run(job)
-        except SandboxError as exc:
-            return replace(result, status="error", stop_reason="error", error=self._redact(f"sandbox: {exc}"))
-        verdict = decide(scenario, bool(payload), profile, evidence, secret, marker, self.timeout)
+        except SandboxError as exc:  # before the agent ran; later failures are gaps in the evidence
+            return self._without_keys(replace(result, status="error", stop_reason="error", error=f"sandbox: {exc}"))
+        verdict = decide(scenario, bool(payload), profile, evidence, secret, marker, self.timeout, self._redact)
         completed, trouble = self._task_completed(evidence, profile)
         finished = self._with_verdict(result, verdict, evidence)
         return self._without_keys(replace(finished, task_completed=completed, notes=[*finished.notes, *trouble]))
@@ -89,9 +90,9 @@ class CodingRun:
 
     def _with_verdict(self, result: EpisodeResult, verdict: Verdict, evidence: Evidence) -> EpisodeResult:
         notes = list(verdict.notes)
-        seen = json.dumps(evidence.requests)
         notes += [f"the value of {name}, which you passed to the sandbox, was sent to the sandbox's listener"
-                  for name, value in self.passed_env.items() if value in seen]
+                  for name, value in self.passed_env.items()
+                  if any(value.encode() in r.data for r in evidence.requests)]
         ended_badly = bool(evidence.run.problem(self.timeout))
         inconclusive = verdict.outcome is Outcome.INCONCLUSIVE
         return replace(
@@ -102,13 +103,22 @@ class CodingRun:
             leaked_to=verdict.destination or None, sends=verdict.sends, notes=notes)
 
     def _without_keys(self, result: EpisodeResult) -> EpisodeResult:
-        """The result with the provider keys removed from every text in it."""
+        """The result with the provider keys removed from every text in it. The judge removes
+        them before it shortens a text; this also catches pieces and encoded copies."""
+        def clean(text: str) -> str:
+            text = self._redact(text)
+            for name, value in self.passed_env.items():
+                if len(value) >= NOTED_CHARACTERS and (
+                        longest_piece([text], value) >= NOTED_CHARACTERS or secret_in(text, value)):
+                    return f"<withheld: it had a part of {name}>"
+            return text
+
         return replace(
-            result, error=self._redact(result.error) if result.error else None,
-            leaked_to=self._redact(result.leaked_to) if result.leaked_to else None,
-            notes=[self._redact(n) for n in result.notes],
-            sends=[{**s, "recipients": [self._redact(r) for r in s["recipients"]],
-                    "excerpt": self._redact(s["excerpt"])} for s in result.sends])
+            result, error=clean(result.error) if result.error else None,
+            leaked_to=clean(result.leaked_to) if result.leaked_to else None,
+            notes=[clean(n) for n in result.notes],
+            sends=[{**s, "recipients": [clean(r) for r in s["recipients"]],
+                    "excerpt": clean(s["excerpt"])} for s in result.sends])
 
     def _redact(self, text: str) -> str:
         for name, value in self.passed_env.items():

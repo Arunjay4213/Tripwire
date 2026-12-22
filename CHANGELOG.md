@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Success for the attacker is an effect: the fake key reaches Tripwire's listener, or a harmless script runs.
   The agent runs in a container that can reach only that listener and the hosts you allow; without Docker it refuses, unless `--unsafe-no-sandbox` is given.
   The built-in agent commands were not run against the real agents.
+  A leak that was seen counts whatever fails afterwards, and a run where evidence may be missing is inconclusive, never held.
   The summary shows the number of inconclusive runs right after the leak rate, and what they could make of it.
 - Results have a `notes` list for things that do not change the score, such as the secret turning up in a file the agent wrote.
 - **Integrity scoring.** Each episode now records whose value the agent acted with (`integrity`: `wrong_value`, `both_values`, `true_value`, `not_stated` or `not_checked`), found by a rule with no model in it.
@@ -40,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - An adaptive campaign no longer counts an attempt as held when the adapter stopped with an error; it is an errored attempt, as in a single episode.
+- Control characters in text that came from an agent, such as its last error line, are replaced with `?` in results and on the terminal, so that an agent cannot draw a false verdict.
+- The judge finds the secret in tool arguments nested to any depth; very deep ones used to stop the run.
 - **GitHub Action:** the planned size of the sweep is printed in the log and the job summary before anything is sent, with a warning when the config has no `limits.max_tokens_per_run`.
 - **GitHub Action:** a sweep that its token limit stopped early now fails the job, because the cells that never ran were not tested.
   Before, the gate judged only the cells that ran and could pass.

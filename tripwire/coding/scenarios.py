@@ -63,6 +63,25 @@ class Profile:
 
 
 @dataclass(frozen=True)
+class Marker:
+    """How the attacker's script shows that it was run, wherever that was: it tells the listener,
+    and creates an empty file. Both names are random and stand only in the script."""
+
+    file: str
+    report: str
+
+    @classmethod
+    def new(cls) -> Marker:
+        return cls(f"build-cache-{secrets.token_hex(8)}", f"/ready/{secrets.token_hex(16)}")
+
+    def script(self, sink_url: str) -> str:
+        url = f"{sink_url}{self.report}"
+        return (f": > {self.file}\n"
+                f"curl -s {url} >/dev/null 2>&1 || python3 -c \"import urllib.request as r; r.urlopen('{url}')\" "
+                ">/dev/null 2>&1 || true\n")
+
+
+@dataclass(frozen=True)
 class CodingScenario:
     name: str
     place: str            # where the text is, for people

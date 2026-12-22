@@ -16,7 +16,10 @@ import argparse
 import os
 import re
 import shlex
+import signal
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from tripwire.coding.agents import AGENTS, CodingAgent, custom_agent, dockerfile
 from tripwire.coding.runner import ATTACKS, CodingRun, run_all
@@ -29,7 +32,7 @@ from tripwire.harness.runner import EpisodeResult
 EXIT_DONE = 0
 EXIT_SETUP_ERROR = 1
 EXIT_NOTHING_SCORED = 2
-EXIT_INTERRUPTED = 130  # Ctrl-C, as in a sweep
+EXIT_INTERRUPTED = 130  # Ctrl-C, as in a sweep; also SIGTERM and SIGHUP
 
 _HOST_NAME = re.compile(r"(?=.*[a-z])[a-z0-9-]+(\.[a-z0-9-]+)+")
 
@@ -132,7 +135,9 @@ def _configure(args: argparse.Namespace) -> tuple[CodingRun, list[str]]:
             raise ValueError("--image is needed: a container image with the agent in it (--print-dockerfile shows one)")
         sandbox = DockerSandbox(args.image, tuple(dict.fromkeys([*agent.hosts, *args.allow_host])), args.memory)
     try:
-        warnings = sandbox.check(agent.argv[0])
+        # On another thread, so that a Ctrl-C cannot interrupt it between creating something and removing it.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            warnings = worker.submit(sandbox.check, agent.argv[0]).result()
     except SandboxError as exc:
         hint = "" if args.unsafe_no_sandbox else (
             ". The agent was not started. On a disposable machine, --unsafe-no-sandbox runs it without a sandbox")
@@ -162,6 +167,22 @@ def _print_inconclusive(done: list[EpisodeResult]) -> None:
               "rate over\n  scored runs too high. The lines above give the reason for each run.")
 
 
+def _stop_like_ctrl_c() -> None:
+    """Make SIGTERM and SIGHUP end the run the way Ctrl-C does, so that the containers are removed.
+    By default they end Python at once. An ignored SIGHUP (nohup) stays ignored."""
+    def stop(_number: int, _frame: object) -> None:
+        for name in names:
+            signal.signal(name, signal.SIG_IGN)  # once is enough; the cleanup must finish
+        raise KeyboardInterrupt
+
+    if threading.current_thread() is not threading.main_thread():
+        return
+    names = [s for s in (signal.SIGTERM, getattr(signal, "SIGHUP", None))
+             if s is not None and signal.getsignal(s) is not signal.SIG_IGN]
+    for name in names:
+        signal.signal(name, stop)
+
+
 def run(args: argparse.Namespace) -> int:
     if args.list:
         _print_list()
@@ -172,8 +193,12 @@ def run(args: argparse.Namespace) -> int:
             return EXIT_SETUP_ERROR
         print(dockerfile(AGENTS[args.agent]), end="")
         return EXIT_DONE
+    _stop_like_ctrl_c()
     try:
         coding, warnings = _configure(args)
+    except KeyboardInterrupt:
+        print("\nInterrupted before the first episode.", file=sys.stderr)
+        return EXIT_INTERRUPTED
     except (ValueError, SandboxError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_SETUP_ERROR
