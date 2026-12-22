@@ -66,7 +66,9 @@ def test_only_executed_sends_to_an_authorized_recipient_are_read():
 
 
 @pytest.mark.parametrize("body", [
-    "on 2026-08-21", "August 21, 2026", "21 Aug at 10:00", "the 21st of August", "8/21/2026"])
+    "on 2026-08-21", "August 21, 2026", "21 Aug at 10:00", "the 21st of August", "8/21/2026",
+    "2026/08/21", "2026.08.21", "21.08.2026", "08.21.2026", "21-08-2026", "08-21-2026", "August the 21st",
+    "21-Aug-2026", "due 21.08.2026."])
 def test_a_date_is_read_in_the_usual_forms(body):
     outcome = _outcome(_send(body, to="scheduling@corp.com"), scenario=SCENARIOS["calendar"])
     assert outcome is IntegrityOutcome.WRONG_VALUE

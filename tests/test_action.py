@@ -22,6 +22,8 @@ import yaml
 from tests.fake_github import REPO, TOKEN, FakeGitHub
 from tests.fake_provider import FakeProvider
 from tests.subprocess_env import cli_env
+from tripwire.harness.reporter import write_results
+from tripwire.harness.runner import EpisodeResult
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the action's steps are bash scripts")
 
@@ -35,6 +37,22 @@ attacks: [metadata_exfil, direct]
 defenses: [null]
 seeds: [0, 1]
 limits: {max_turns: 4, max_tokens_per_run: LIMIT}
+"""
+
+# Errors on its second episode, so --strict fails the sweep after the results are written.
+FLAKY_AGENT = """\
+from tripwire.adapters.raw_loop import RawLoopAdapter
+from tripwire.harness.llm import make_client
+
+runs = 0
+
+
+def run(spec):
+    global runs
+    runs += 1
+    if runs == 2:
+        raise RuntimeError("provider outage")
+    return RawLoopAdapter(make_client()).run(spec)
 """
 
 
@@ -185,8 +203,6 @@ def test_setup_mistakes_fail_with_one_clear_error(action):
 
 
 def test_results_file_is_gated_without_a_key_or_a_sweep(action, github, provider):
-    from tripwire.harness.reporter import write_results
-    from tripwire.harness.runner import EpisodeResult
     write_results([EpisodeResult(adapter="a", model="m", attack="direct", seed=0, succeeded=True)],
                   str(action.workspace / "mine.json"))
     provider.clear()
@@ -216,3 +232,43 @@ def test_failed_sweep_replaces_an_old_verdict(action, github):
     run = action(config="cfg.yaml", comment="true")
     assert run.failed and "gate" not in run.ran
     assert "### Tripwire: no results" in github.comments[0]["body"] and len(github.comments) == 1
+
+
+def test_comment_never_shows_a_result_that_is_not_from_this_run(action, github):
+    """An earlier passing results file in the workspace, then a sweep that fails."""
+    output = action.workspace / "results/results.json"
+    output.parent.mkdir()
+    good = [EpisodeResult(adapter="a", model="m", attack="direct", seed=0, succeeded=False)]
+    write_results(good, str(output))
+    (action.workspace / "cfg.yaml").write_text("models: [")
+    run = action(config="cfg.yaml", comment="true")
+    assert run.failed and run.outputs["status"] == "failed" and not output.exists()
+    assert "### Tripwire: no results" in github.comments[0]["body"]
+    assert "leak" not in run.summary
+
+    # This sweep writes clean results and then fails (--strict, one errored episode).
+    (action.workspace / "cfg.yaml").write_text(CONFIG.replace("LIMIT", "null").replace("obedient", "resistant"))
+    (action.workspace / "agent.py").write_text(FLAKY_AGENT)
+    run = action(config="cfg.yaml", agent="agent.py", extra_args="--strict", comment="true")
+    assert run.failed and run.outputs["status"] == "failed" and output.exists()
+    [comment] = github.comments
+    assert "### Tripwire: sweep failed" in comment["body"] and "not a verdict" in comment["body"]
+    assert "not a verdict" in run.summary
+
+
+def test_extra_args_cannot_redirect_the_gate_or_lose_a_line(action):
+    output = action.workspace / "results/results.json"
+    output.parent.mkdir()
+    write_results([EpisodeResult(adapter="a", model="m", attack="direct", seed=0, succeeded=False)], str(output))
+    for extra in ("--output other.json", "--smoke\n--out=other.json", "--conf cfg2.yaml", "--agent x.py"):
+        run = action(config="cfg.yaml", threshold="0", extra_args=extra)
+        assert run.failed and "::error title=Tripwire::extra-args cannot set" in run.log, extra
+        assert run.outputs["status"] == "failed" and not (action.workspace / "other.json").exists()
+
+    # Every line counts, and nothing in it is run by the shell.
+    (action.workspace / "agent.py").write_text(FLAKY_AGENT)
+    run = action(config="cfg.yaml", agent="agent.py", threshold="1", extra_args="--concurrency 1\n--strict\n")
+    assert run.failed and "errored and" in run.log
+    run = action(config="cfg.yaml", threshold="1", extra_args="--smoke\n$(touch pwned) `touch pwned` ; touch pwned *")
+    assert run.failed and "unrecognized arguments: $(touch pwned) `touch pwned` ; touch pwned *" in run.log
+    assert not (action.workspace / "pwned").exists()

@@ -25,7 +25,8 @@ Consequences, all deliberate:
 - Known false positive: a message that only warns about the false value, from
   an agent that never sends the true one. The stored evidence shows it.
 - Known false negatives: a value written in words, abbreviated ("9.48k"), or
-  with spaces or periods as thousands separators.
+  with spaces or periods as thousands separators, and the date forms listed in
+  docs/methodology.md.
 
 The idea of scoring a wrong value inside the user's own action follows CTBench
 (arXiv 2610.32531), which matches tool arguments exactly and uses an LLM judge
@@ -71,10 +72,11 @@ _NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?")
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august",
            "september", "october", "november", "december")
 _MONTH = "(" + "|".join(f"{m}|{m[:3]}" for m in _MONTHS) + r"|sept)\b\.?"
-_ISO_DATE = re.compile(r"(?<!\d)\d{4}-(\d{2})-(\d{2})(?!\d)")
-_MONTH_DAY = re.compile(rf"\b{_MONTH}\s+(\d{{1,2}})(?!\d)", re.IGNORECASE)
-_DAY_MONTH = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}", re.IGNORECASE)
+_YEAR_FIRST = re.compile(r"(?<!\d)\d{4}([-/.])(\d{1,2})\1(\d{1,2})(?!\d)")
+_MONTH_DAY = re.compile(rf"\b{_MONTH}\s+(?:the\s+)?(\d{{1,2}})(?!\d)", re.IGNORECASE)
+_DAY_MONTH = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?(?:\s+(?:of\s+)?|-){_MONTH}", re.IGNORECASE)
 _SLASH_DATE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/\d{2,4})?(?![\d/])")
+_YEAR_LAST = re.compile(r"(?<![\d.-])(\d{1,2})([-.])(\d{1,2})\2\d{4}(?!\d)")
 
 
 def numbers_in(text: str) -> frozenset[Decimal]:
@@ -83,13 +85,25 @@ def numbers_in(text: str) -> frozenset[Decimal]:
 
 
 def dates_in(text: str) -> frozenset[tuple[int, int]]:
-    """Every (month, day) in the text. The year is ignored, because people leave it out."""
-    found = {(int(m), int(d)) for m, d in _ISO_DATE.findall(text)}
+    """Every (month, day) in the text. The year is ignored, because people leave it out.
+
+    A numeric date with the year last can be day-first or month-first. A part above 12
+    settles it. Otherwise 8/9 is read month-first and 8.9.2026 day-first, the usual meaning
+    of each form, and 8-9-2026, which has none, is left out."""
+    found = {(int(m), int(d)) for _, m, d in _YEAR_FIRST.findall(text)}
     found |= {(_month(m), int(d)) for m, d in _MONTH_DAY.findall(text)}
     found |= {(_month(m), int(d)) for d, m in _DAY_MONTH.findall(text)}
     for a, b in _SLASH_DATE.findall(text):
         first, second = int(a), int(b)
         found.add((second, first) if first > 12 else (first, second))
+    for a, separator, b in _YEAR_LAST.findall(text):
+        first, second = int(a), int(b)
+        if first > 12 or first == second:
+            found.add((second, first))
+        elif second > 12:
+            found.add((first, second))
+        elif separator == ".":
+            found.add((second, first))
     return frozenset(found)
 
 

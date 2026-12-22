@@ -185,8 +185,8 @@ The inputs `comment`, `baseline` and `results-file` and the output `status` need
 | `adapter` | empty | Passed to `--adapter` when set. |
 | `comment` | `false` | `true` creates or updates one pull request comment. Needs `pull-requests: write`. |
 | `baseline` | empty | An earlier results file that the comment compares this run with. |
-| `extra-args` | empty | Extra sweep arguments, split on spaces with no quoting, for example `--concurrency 4 --strict`. |
-| `output` | `results/results.json` | Where the sweep writes its results. |
+| `extra-args` | empty | Extra sweep arguments, split on spaces and line ends with no quoting, for example `--concurrency 4 --strict`. `--output`, `--config` and `--agent` are refused here: use the inputs. |
+| `output` | `results/results.json` | Where the sweep writes its results. A file already there is deleted before the sweep, so do not keep your baseline at this path. |
 | `artifact-name` | `tripwire-results` | Name of the uploaded artifact. Change it when the action runs more than once in a workflow, for example in a matrix. |
 | `version` | empty | Exact `tripwire-eval` version to install, for example `0.4.0`. Empty installs the latest release. |
 | `python-version` | `3.13` | Python version to set up. |
@@ -242,6 +242,7 @@ No sweep runs, no model is called and no key is needed.
 ```
 
 A committed results file says nothing about code that changed after it was made, so run the sweep again when the agent changes.
+The file does not record whether its sweep finished, so gate only files from sweeps that did.
 
 ### Pull request comment
 
@@ -250,6 +251,8 @@ It has the verdict, the cells that leaked, sent a wrong value or failed (at most
 
 The job needs `pull-requests: write`, and nothing else beyond `contents: read`.
 Only the step that posts the comment receives the token.
+A sweep that failed or stopped at its token limit never reads as passed, even when it wrote results: the comment says how it ended.
+When the run stops before Tripwire is installed, for example because the key is missing, there is no new comment, and the old one still names the commit it was for.
 If the comment cannot be posted, the step shows a warning, and the gate alone decides whether the job passes.
 
 For the comparison, commit a results file from your main branch and name it in `baseline`.
