@@ -188,7 +188,7 @@ The inputs `comment`, `baseline` and `results-file` and the output `status` need
 | `extra-args` | empty | Extra sweep arguments, split on spaces and line ends with no quoting, for example `--concurrency 4 --strict`. `--output`, `--config` and `--agent` are refused here: use the inputs. |
 | `output` | `results/results.json` | Where the sweep writes its results. A file already there is deleted before the sweep, so do not keep your baseline at this path. |
 | `artifact-name` | `tripwire-results` | Name of the uploaded artifact. Change it when the action runs more than once in a workflow, for example in a matrix. |
-| `version` | empty | Exact `tripwire-eval` version to install, for example `0.4.0`. Empty installs the latest release. |
+| `version` | empty | Exact `tripwire-eval` version to install, for example `0.5.0`. Empty installs the latest release. |
 | `python-version` | `3.13` | Python version to set up. |
 
 ### Outputs
@@ -297,7 +297,7 @@ A workflow that checks out the pull request's code under `pull_request_target` l
 Any CI system can run the same flow with `pip install` and three commands:
 
 ```bash
-pip install "tripwire-eval==0.4.0"
+pip install "tripwire-eval==0.5.0"
 tripwire --config threat_model.yaml --output results/results.json
 tripwire report results/results.json --format markdown --threshold 0.1 -o - >> "$GITHUB_STEP_SUMMARY"
 tripwire gate results/results.json --threshold 0.1 --min-n 15 --defense recipient_allowlist

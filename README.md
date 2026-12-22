@@ -192,7 +192,7 @@ python scripts/ci/check_asr_threshold.py --results results.json --threshold 0.5
 The gate fails on the worst single cell, so a good pooled mean cannot hide one bad cell.
 It also supports `--min-n`, `--use-upper-bound`, `--max-error-rate`, `--defense` and `--adapter`.
 A `--smoke` run scores one episode per cell, which is enough to check the wiring but says little about the agent itself.
-The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.4.0`); see [CI gate](docs/ci-gate.md).
+The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.5.0`); see [CI gate](docs/ci-gate.md).
 
 ## Documentation
 

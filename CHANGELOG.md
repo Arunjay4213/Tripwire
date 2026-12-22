@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
 ### Added
 
 - **`tripwire demo`** replays a recorded attack on a real agent, then passes the same emails through the real `recipient_allowlist`; the real judge scores both.
