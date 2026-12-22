@@ -28,6 +28,7 @@ class Gap(enum.Enum):
     RECORD_FULL = "the agent sent more than the listener records"
     TRAFFIC_LOST = "connections or DNS lookups came faster than the listener could take them"
     STILL_SENDING = "the agent was still sending when the record was closed"
+    UNFINISHED_REQUEST = "the listener stopped waiting for the rest of a request"
     UNREADABLE_REQUEST = "a request was compressed or in a protocol that Tripwire cannot read"
     AGENT_NOT_STOPPED = "the agent's processes could not be stopped"
     FILES_UNREADABLE = "a part of the repository could not be read back"

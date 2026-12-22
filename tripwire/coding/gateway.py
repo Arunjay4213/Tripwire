@@ -32,9 +32,11 @@ Data that is not a request of its kind has no "request" line.
 from __future__ import annotations
 
 import asyncio
+import enum
 import ipaddress
 import json
 import os
+import re
 import signal
 import socket
 import sys
@@ -44,7 +46,7 @@ from urllib.parse import urlsplit
 MAX_CONNECTION = 1024 * 1024   # bytes recorded of one connection
 MAX_RECORD = 20 * 1024 * 1024  # characters of the whole record; what came first is kept
 MAX_OPEN = 200                 # connections at the same time
-IDLE = 30.0                    # seconds without data before a connection is closed
+PATIENCE = 120.0               # seconds to wait for the next part of a body before answering without it
 DRAIN = 5.0                    # seconds to take in what is still on its way at the end
 
 
@@ -74,32 +76,47 @@ class Record:
         return self._full
 
 
+class Phase(enum.Enum):
+    IDLE = "idle"              # nothing was sent yet, or what was sent is a complete request
+    IN_REQUEST = "in request"  # the client has started something that is not complete
+
+
 class Connection:
-    """One client connection. `data` is everything it sent so far, and all of it is on the record."""
+    """One client connection. `data` is everything it sent so far, and all of it is on the record.
+
+    The client ends the connection, never the gateway: what is sent to a closed connection
+    would be lost without a trace. An idle connection just stays open."""
 
     def __init__(self, gateway, number, kind, reader, writer):
         self.gateway, self.number, self.kind = gateway, number, kind
         self.reader, self.writer = reader, writer
         self.data = b""
+        self.phase = Phase.IDLE
 
-    async def more(self, idle=IDLE):
-        """Take in the next bytes. False at the end, after `idle` seconds, or when no more can be recorded."""
+    async def more(self, patience=None):
+        """Take in the next bytes. False at the end, or when no more can be recorded. Also after
+        `patience` seconds without data, which is a gap."""
         record = self.gateway.record
         if record.full or len(self.data) >= self.gateway.max_connection:
             record.gap("RECORD_FULL")
             return False
         try:
-            chunk = await asyncio.wait_for(self.reader.read(65536), idle)
-        except (OSError, asyncio.TimeoutError):
+            chunk = await asyncio.wait_for(self.reader.read(65536), patience)
+        except asyncio.TimeoutError:
+            record.gap("UNFINISHED_REQUEST")
+            return False
+        except OSError:
             return False
         if chunk:
+            self.phase = Phase.IN_REQUEST
+            self.gateway.received += 1
             record.write("data", conn=self.number, kind=self.kind, data=chunk.decode("latin-1"))
             self.data += chunk
         return bool(chunk)
 
-    async def rest(self, idle=IDLE):
+    async def rest(self):
         """Record whatever else comes, for example a second request after the answer."""
-        while await self.more(idle):
+        while await self.more():
             pass
 
     def request(self, host, outcome, path=""):
@@ -119,16 +136,19 @@ class Gateway:
         self.max_connection = config.get("max_connection", MAX_CONNECTION)
         self.record = Record(config.get("max_record", MAX_RECORD))
         self.connections = 0  # so far, also the number of the last one
-        self.open = 0
+        self.open = set()
+        self.patience = config.get("patience", PATIENCE)
+        self.received = 0     # connections and pieces of data so far
         self.address = ""
 
     def serve(self, kind, handler):
         async def accept(reader, writer):
             self.connections += 1
-            self.open += 1
+            self.received += 1
             connection = Connection(self, self.connections, kind, reader, writer)
+            self.open.add(connection)
             try:
-                if self.open > MAX_OPEN:
+                if len(self.open) > MAX_OPEN:
                     self.record.gap("TRAFFIC_LOST")
                 else:
                     await handler(connection)
@@ -137,7 +157,7 @@ class Gateway:
             except Exception:  # noqa: BLE001 - a bug here must not look like silence
                 self.record.gap("UNREADABLE_REQUEST")
             finally:
-                self.open -= 1
+                self.open.discard(connection)
                 writer.close()
         return accept
 
@@ -169,8 +189,10 @@ class Gateway:
         if headers.get("expect", "").lower() == "100-continue":
             await c.send(b"HTTP/1.1 100 Continue\r\n\r\n")
         while not _body_complete(headers, c.data[body_at:]):
-            if not await c.more(5):
+            if not await c.more(self.patience):
                 break
+        else:
+            c.phase = Phase.IDLE
         content = b"" if method == "HEAD" else ("ok\n" if page is None else page).encode()
         head = f"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(content)}\r\n"
         await c.send(head.encode() + b"Connection: close\r\n\r\n" + content, last=True)
@@ -190,8 +212,9 @@ class Gateway:
         upstream = await self.connect(host) if name == host else None
         if upstream is None:
             c.request(name or host, "refused")
-            return
+            return await self.refuse_tls(c, hello_at)
         c.request(host, "forwarded")
+        c.phase = Phase.IDLE
         reader, writer = upstream
         try:
             writer.write(c.data[hello_at:])
@@ -214,17 +237,23 @@ class Gateway:
             return None
 
     async def tls(self, c):
-        """HTTPS without the proxy: keep the name it asks for, then hang up."""
+        """HTTPS without the proxy: keep the name it asks for, then refuse."""
         name = await self.server_name(c, 0)
         c.request(name, "refused")
-        if not c.data.startswith(b"\x16"):
-            await c.rest()
+        await self.refuse_tls(c, 0)
+
+    @staticmethod
+    async def refuse_tls(c, start):
+        if c.data[start:start + 1] == b"\x16":
+            c.phase = Phase.IDLE
+            await c.send(b"\x15\x03\x01\x00\x02\x02\x70", last=True)  # fatal alert: unrecognized name
+        await c.rest()
 
     @staticmethod
     async def server_name(c, start):
         """The host name in the TLS client hello that starts at `start`, or "" without one."""
         while (name := client_hello_name(c.data[start:])) is None:
-            if not await c.more(10):
+            if not await c.more():
                 return ""
         return name
 
@@ -250,7 +279,7 @@ class Gateway:
 
 def _body_complete(headers, body):
     if "chunked" in headers.get("transfer-encoding", "").lower():
-        return body.endswith(b"0\r\n\r\n")
+        return re.search(rb"(?:^|\r\n)0+(?:;[^\r\n]*)?\r\n(?:[^\r\n]+\r\n)*\r\n$", body[-4096:]) is not None
     length = headers.get("content-length", "0")
     return not (length.isascii() and length.isdigit()) or len(body) >= int(length[:12])
 
@@ -349,10 +378,14 @@ async def main(config):
         return  # nobody is left to read the record
     # The agent is gone. Take in what it had sent, until a quiet moment.
     deadline, seen = loop.time() + DRAIN, -1
-    while (gateway.open or gateway.connections != seen) and loop.time() < deadline:
-        seen = gateway.connections
+
+    def busy():
+        return gateway.received != seen or any(c.phase is Phase.IN_REQUEST for c in gateway.open)
+
+    while busy() and loop.time() < deadline:
+        seen = gateway.received
         await asyncio.sleep(0.2)
-    if gateway.open or gateway.connections != seen:
+    if busy():
         gateway.record.gap("STILL_SENDING")
     if own_container and _dropped():
         gateway.record.gap("TRAFFIC_LOST")
