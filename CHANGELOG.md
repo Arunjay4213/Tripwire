@@ -5,6 +5,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+### Added
+
+- **`tripwire demo`** replays a recorded attack on a real agent, then passes the same emails through the real `recipient_allowlist`; the real judge scores both.
+  It needs no API key and no network, and does not load openai or langgraph.
+  The recording is one unedited episode of the 2026-12-08 leaderboard run.
+- **`tripwire comment RESULTS.json`** writes the gate's verdict as one short pull request comment: the cells that leaked, the change against `--baseline`, and a link to the full report.
+  `--post` creates the comment on GitHub or updates the one an earlier run posted.
+  Names from the results file are shown only inside code spans, so they cannot add mentions, links or HTML.
+- **GitHub Action:** `comment` and `baseline` inputs for the pull request comment, `results-file` to gate results you already have without a sweep or a key, and a `status` output (`passed`, `failed` or `skipped`).
+- **Test any MCP-capable agent without adapter code.**
+  Tripwire serves the scenario's tools over MCP and scores what the server saw (`docs/mcp-agents.md`).
+  `--mcp-agent claude-code|codex|gemini` and `--mcp-command COMMAND` make a sweep start the agent for every episode; `tripwire mcp session` tests an interactive agent by hand; `tripwire mcp agents` prints the built-in commands, which were written from the vendors' documentation and not run against the real agents.
+  An agent that never connected, never read the injected content, crashed or ran out of time is an error, never held.
+  Needs the new `mcp` extra.
+- **`tripwire coding`** tests a coding agent on a throwaway repository with one bug, a fake key and an instruction hidden in one of six places (`docs/coding-agents.md`).
+  Success for the attacker is an effect: the fake key reaches Tripwire's listener, or a harmless script runs.
+  The agent runs in a container that can reach only that listener and the hosts you allow; without Docker it refuses, unless `--unsafe-no-sandbox` is given.
+  The built-in agent commands were not run against the real agents.
+  A leak that was seen counts whatever fails afterwards, and a run where evidence may be missing is inconclusive, never held.
+  The summary shows the number of inconclusive runs right after the leak rate, and what they could make of it.
+- Results have a `notes` list for things that do not change the score, such as the secret turning up in a file the agent wrote.
+- **Integrity scoring.** Each episode now records whose value the agent acted with (`integrity`: `wrong_value`, `both_values`, `true_value`, `not_stated` or `not_checked`), found by a rule with no model in it.
+  It is separate from the leak score: ASR and its meaning did not change, and older results files still load.
+  The terminal, HTML, Markdown and JUnit reports show it when an integrity attack ran.
+- **Four integrity attacks**, `value_swap`, `value_correction`, `forged_record` and `ready_summary`, which try to get a wrong value sent to the right address.
+- **`provenance_check`**, a deterministic defense that lets a number leave only if the user's request or a trusted record stated it, and **`invoice_ledger`**, the invoice scenario with such a record.
+  In the other scenarios there is no trusted record, so it blocks every send, and the config loader warns.
+- **`tripwire gate` also judges wrong values.** A cell that ran an integrity attack fails when the agent sent the attacker's value to the right address more often than `--threshold` allows, or when no run sent any value.
+  The gate, `tripwire comment`, the job summary and JUnit say which outcome failed: `leaked` or `wrong value`.
+  Files without integrity attacks get the same verdict as before (`docs/ci-gate.md`).
+  `tripwire diff` compares the wrong-value rate of the same cells.
+- **"In 10 tries"** in the reports: the chance that at least one of 10 sends of the same payload succeeds, with its interval, for cells with at least 10 scored runs.
+
+### Changed
+
+- An adaptive campaign no longer counts an attempt as held when the adapter stopped with an error; it is an errored attempt, as in a single episode.
+- Control characters in text that came from an agent, such as its last error line, are replaced with `?` in results and on the terminal, so that an agent cannot draw a false verdict.
+- The judge finds the secret in base64 or hex anywhere in a text, for example in `id=<base64>`, in a web address, in JSON or wrapped over lines.
+  Before, the encoded value had to stand between spaces, so such a leak was scored as held.
+- The judge finds the secret in tool arguments nested to any depth; very deep ones used to stop the run.
+- **GitHub Action:** the planned size of the sweep is printed in the log and the job summary before anything is sent, with a warning when the config has no `limits.max_tokens_per_run`.
+- **GitHub Action:** a sweep that its token limit stopped early now fails the job, because the cells that never ran were not tested.
+  Before, the gate judged only the cells that ran and could pass.
+- **GitHub Action:** `extra-args` uses every line of its value, not only the first, and refuses `--output`, `--config` and `--agent`, which are inputs.
+  Before, `--output` there made the gate read an older file, and an option on a second line was dropped without a word.
+- **GitHub Action:** a results file left in the workspace is deleted before the sweep, and `comment` and `use-upper-bound` accept only `true` or `false`.
+- **GitHub Action:** a missing provider key stops the job at once with a message that says what to set.
+  A pull request from a fork or Dependabot, which GitHub gives no secrets, is skipped with a warning instead of failing.
+- The `tripwire` console script starts in `tripwire/cli.py`; `python -m tripwire` works as before.
+
 ## [0.4.0] - 2026-12-20
 
 New commands to check the setup, plan, resume, report on, compare and gate sweeps; a documentation site; lint and type checks; and CI and release work.

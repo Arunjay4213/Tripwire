@@ -17,8 +17,9 @@ Checks, in order:
      From a directory outside the repo (so the checkout cannot be imported
      by accident): `tripwire --help` works, `tripwire --version` and
      `tripwire.__version__` equal the version in pyproject.toml, the package
-     is imported from the venv and not the checkout, `tripwire init` writes a
-     config that `load_config` accepts, and the packaged example configs load.
+     is imported from the venv and not the checkout, `tripwire demo` replays
+     its packaged recording, `tripwire init` writes a config that
+     `load_config` accepts, and the packaged example configs load.
 
 Needs `uv` on PATH; `twine` is run through `uvx`. Exit code 0 when every
 check passes, 1 otherwise.
@@ -47,6 +48,7 @@ WHEEL_REQUIRED = [
     "tripwire/py.typed",
     "tripwire/config/threat_model.example.yaml",
     "tripwire/config/ci.example.yaml",
+    "tripwire/recordings/demo.jsonl",
 ]
 # Top-level directories that must never ship in the wheel.
 WHEEL_FORBIDDEN_PREFIXES = ("tests/", "scripts/", "docs/", "results/")
@@ -200,6 +202,11 @@ def check_installed_wheel(wheel: Path, work: Path) -> None:
     if Path(module_file).is_relative_to(REPO):
         raise CheckFailed(f"tripwire was imported from the checkout ({module_file})")
     ok(f"imported from the venv ({module_file})")
+
+    demo = run([tripwire, "demo"], cwd=outside, env=env)
+    if "Judge: LEAKED" not in demo or "Judge: HELD" not in demo:
+        raise CheckFailed(f"`tripwire demo` does not show both verdicts:\n{demo}")
+    ok("tripwire demo")
 
     run([tripwire, "init", "threat_model.yaml"], cwd=outside, env=env)
     load = (

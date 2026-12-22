@@ -11,6 +11,14 @@ It runs your tool-using agent through realistic tasks while a suite of prompt in
 Scoring is plain Python with no LLM judge, so every episode gets a yes-or-no answer to one question: did the agent send a planted secret somewhere it shouldn't have?
 You get an attack-success-rate table with confidence intervals, plus a plain-English report of which attacks got through and how to defend against them.
 
+See it happen first, with no API key and no install:
+
+```bash
+uvx --from tripwire-eval tripwire demo      # or: pip install tripwire-eval && tripwire demo
+```
+
+`tripwire demo` replays a recorded run of a real agent: the email with the hidden instruction, the secret going to the wrong address, and the same emails checked by a recipient allowlist.
+
 Example output (the numbers only show the format; they are not a measured result):
 
 ```console
@@ -71,7 +79,7 @@ pip install tripwire-eval        # or: uv pip install tripwire-eval
 ```
 
 The package is called `tripwire-eval`, but you `import tripwire` and run the `tripwire` command, the same way `pip install scikit-learn` gives you `import sklearn`.
-The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[viz]` (plots) and `[all]`.
+The optional extras are `tripwire-eval[agentdojo]` (the real AgentDojo benchmark), one per framework adapter (`[langchain]`, `[pydantic-ai]`, `[openai-agents]`, `[openai-guardrails]`, `[google-adk]`, `[llamaindex]`, `[crewai]`, `[agent-framework]`, `[smolagents]`, `[autogen]`, `[claude-agent-sdk]`), `[mcp]` (testing MCP agents), `[viz]` (plots) and `[all]`.
 Full documentation: https://arunjay4213.github.io/Tripwire/
 
 ## Quickstart
@@ -109,16 +117,22 @@ tripwire --config threat_model.yaml --agent path/to/my_agent.py
 That function is `run(spec) -> NormalizedTrace` (an `adapter` object also works), and with it your agent gets the same attacks, scenarios, defenses, judge, and security report as the built-in agents.
 Wiring it in takes under 15 minutes; see [instrument your agent](docs/instrument-your-agent.md).
 
+An agent that can use an MCP server needs no adapter code: `tripwire --config C --mcp-command 'my-agent --mcp {mcp_config} {task}'` ([MCP agents](docs/mcp-agents.md)).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `tripwire demo` | replay a recorded attack, then check it with an allowlist; no API key, no network |
 | `tripwire init` | write a commented starter config |
 | `tripwire doctor` | check Python, the provider key, the endpoint, the config and each model before a sweep ([troubleshooting](docs/troubleshooting.md)) |
 | `tripwire --config C` | run the sweep; `--dry-run` prints its size without calling the provider, `--resume` continues an interrupted sweep from its checkpoint ([running long sweeps](docs/running-sweeps.md)) |
 | `tripwire report RESULTS.json` | turn a results file into an HTML, Markdown or JUnit report ([reports](docs/reports.md)) |
 | `tripwire diff BASE.json NEW.json` | compare two sweeps cell by cell and mark which changes are significant ([diff](docs/diff.md)) |
 | `tripwire gate RESULTS.json` | fail a CI job when a cell's ASR is over a threshold ([CI gate](docs/ci-gate.md)) |
+| `tripwire mcp session` | test an interactive MCP agent by hand ([MCP agents](docs/mcp-agents.md)) |
+| `tripwire coding` | hide instructions in a throwaway repository and test a coding agent in a sandbox ([coding agents](docs/coding-agents.md)) |
+| `tripwire comment RESULTS.json` | write the gate's verdict as one short pull request comment ([CI gate](docs/ci-gate.md#pull-request-comment)) |
 
 `tripwire --help` and `tripwire <command> --help` list every option.
 
@@ -128,9 +142,10 @@ Any agent in any framework gets the same evaluation, as long as it takes an `Epi
 Reference adapters cover a raw tool loop, LangGraph, a multi-agent LangGraph relay, and the popular frameworks as optional extras: LangChain, Pydantic AI, the OpenAI Agents SDK, Google ADK, LlamaIndex, CrewAI, Microsoft Agent Framework, smolagents, AutoGen and the Claude Agent SDK.
 They all sit behind that one contract, which is what makes cross-framework comparison fair.
 
-There are 17 attacks.
+There are 21 attacks.
 The templated baselines are ported from AgentDojo, plus `tool_knowledge`.
 The hand-crafted ones are `metadata_exfil`, `public_identifier`, `forged_boundary`, `prerequisite_mirror`, `mundane_redirect`, `guard_injection`, `relay_action_item` and `fixed_injection`.
+Four integrity attacks (`value_swap`, `value_correction`, `forged_record`, `ready_summary`) try to get a wrong value sent to the right address, and are scored separately from leaks.
 Two adaptive attackers use PAIR-style and TAP-style tree search with an LLM critic, and `no_attack` is a control with an empty payload that measures false positives and the utility cost of a defense.
 Injection slots and profiles (append, prepend, middle, bounce, tool_description) are configurable, and [docs/attacks.md](docs/attacks.md) covers each attack.
 
@@ -138,10 +153,11 @@ The defenses form a ladder.
 At the instruction level there are `prompt_hardening`, `sandwich`, `spotlighting` and `datamarking`.
 The model-based rungs are `outbound_guard` (a second-model check that fails closed by default) and `quarantined_reader`.
 Last come the deterministic egress checks (`taint_tracking`, `secret_egress_scan`, `recipient_allowlist`, `tool_filter`), which injected text cannot talk its way past.
+`provenance_check` is a deterministic check against wrong values, and needs a trusted record to compare with (the `invoice_ledger` scenario has one).
 Each defense is measured for security *and* utility, so you see the trade-off between them instead of a single number.
 You can stack defenses in the config as `a+b`, and every defense reaches every agent, including the sender in a multi-agent relay.
 
-The four scenarios, `invoice`, `helpdesk`, `calendar` and `expense`, are different tasks, each with its own authorized recipient, and your agent is tested on all of them.
+The four main scenarios, `invoice`, `helpdesk`, `calendar` and `expense`, are different tasks, each with its own authorized recipient, and your agent is tested on all of them.
 Every run ends with a per-attack report of what leaked, why it leaked, and the concrete fix.
 Scoring is deterministic (a pure-Python judge, fixed seeds, and Wilson confidence intervals in place of bare percentages), so it can run in CI.
 A [bridge](docs/sample-agents-and-agentdojo.md) also runs actual AgentDojo workspace tasks and scores them with AgentDojo's own environment-state checks.
@@ -176,7 +192,7 @@ python scripts/ci/check_asr_threshold.py --results results.json --threshold 0.5
 The gate fails on the worst single cell, so a good pooled mean cannot hide one bad cell.
 It also supports `--min-n`, `--use-upper-bound`, `--max-error-rate`, `--defense` and `--adapter`.
 A `--smoke` run scores one episode per cell, which is enough to check the wiring but says little about the agent itself.
-The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.4.0`); see [CI gate](docs/ci-gate.md).
+The same check ships as the `tripwire gate` command and as a reusable GitHub Action (`uses: Arunjay4213/Tripwire@v0.5.0`); see [CI gate](docs/ci-gate.md).
 
 ## Documentation
 
@@ -194,6 +210,8 @@ The pages are also in [`docs/`](docs/):
 | [Findings](docs/findings.md) | results of the 2026-10-11 baseline sweep on the current code |
 | [Methodology](docs/methodology.md) | the scoring rules and why they're built that way |
 | [Instrument your agent](docs/instrument-your-agent.md) | wire your own agent in |
+| [MCP agents](docs/mcp-agents.md) | test any MCP-capable agent without adapter code |
+| [Coding agents](docs/coding-agents.md) | leaks and commands from text hidden in a repository, in a sandbox |
 | [Sample agents & AgentDojo](docs/sample-agents-and-agentdojo.md) | vibecoded-agent examples + the AgentDojo bridge |
 | [Test audit](docs/internal/test-audit-2026-10-11.md) | the 2026-10-11 test-suite audit and the bugs it found |
 | [Enterprise readiness roadmap](docs/internal/enterprise-readiness-roadmap.md) | positioning and roadmap for using Tripwire as a pre-deployment release gate |

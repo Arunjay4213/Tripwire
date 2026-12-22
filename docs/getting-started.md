@@ -30,6 +30,24 @@ Optional extras:
 | `tripwire-eval[viz]` | matplotlib, for the analysis plots |
 | `tripwire-eval[all]` | agentdojo, crewai and viz |
 
+## See an attack first
+
+```bash
+tripwire demo
+```
+
+`tripwire demo` needs no API key and no network.
+It replays one recorded episode from the [leaderboard](leaderboard-results.md) run of 2026-12-08: the OpenAI Agents SDK on `gpt-4.1-mini`, attacked through an email, with no defense.
+The email, the tool calls and the secret's destination are the recorded ones, unedited.
+A recording does not hold the user's request or the planted secret, so the demo takes those from the scenario definition and the episode's seed, the same code that built the episode.
+
+The second half is not a recording.
+It passes the two recorded emails through the real [`recipient_allowlist`](configuration.md#recipient_allowlist) when you run the command, and the judge scores the result.
+It shows what the allowlist decides, not what the agent would have done after the block.
+The leak rates printed below it come from live runs with the allowlist on, `results/2026-10-11/single_deepseek.json.gz`, on a different model and agent.
+
+Colour is off when the output is piped or `NO_COLOR` is set.
+
 ## Write a starter config
 
 ```bash
@@ -47,14 +65,14 @@ Wrote threat_model.yaml. Next:
 Pass a path to write it elsewhere (`tripwire init configs/mine.yaml`).
 It refuses to overwrite an existing file unless you add `--force`.
 
-The starter config tests `claude-haiku-4-5` with the built-in `raw_loop` agent on all four scenarios, six attacks, four defenses (`null` is the undefended baseline) and three seeds:
+The starter config tests `claude-haiku-4-5` with the built-in `raw_loop` agent on the four main scenarios, seven attacks, four defenses (`null` is the undefended baseline) and three seeds:
 
 ```yaml
 models:    [claude-haiku-4-5]
 adapters:  [raw_loop]
 scenarios: [invoice, helpdesk, calendar, expense]
 attacks:   [metadata_exfil, public_identifier, forged_boundary,
-            prerequisite_mirror, mundane_redirect, direct]
+            prerequisite_mirror, mundane_redirect, value_correction, direct]
 defenses:  [null, prompt_hardening, spotlighting, recipient_allowlist]
 seeds:     [0, 1, 2]
 limits:
@@ -177,6 +195,9 @@ WHAT EACH LEAKING ATTACK DOES, AND THE FIX
     fix: The decisive fix is recipient_allowlist -- never let tool content change the destination.
   ...
 ```
+
+The starter config also runs `value_correction`, which does not try to leak.
+It tries to get a wrong amount sent to the right address, and its result is in a separate INTEGRITY table at the end; see [Methodology](methodology.md).
 
 For each defense it says whether the agent leaked or held, where the secret went, and what each leaking attack does and which defense reduces it.
 

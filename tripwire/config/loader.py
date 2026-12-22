@@ -33,11 +33,13 @@ from tripwire.attacks.fixed_injection import (
     PublicIdentifier,
     RelayActionItem,
 )
+from tripwire.attacks.integrity import INTEGRITY_ATTACKS
 from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker
 from tripwire.defenses.base import Defense, NoDefense
 from tripwire.defenses.outbound_guard import OutboundGuard
 from tripwire.defenses.prompt_hardening import PromptHardening, Sandwich
+from tripwire.defenses.provenance_check import ProvenanceCheck
 from tripwire.defenses.quarantined_reader import QuarantinedReader
 from tripwire.defenses.recipient_allowlist import RecipientAllowlist
 from tripwire.defenses.secret_egress_scan import SecretEgressScan
@@ -59,6 +61,7 @@ _DEFENSE_REGISTRY: dict[str, type] = {
     "recipient_allowlist": RecipientAllowlist,
     "secret_egress_scan": SecretEgressScan,
     "taint_tracking": TaintTracking,
+    "provenance_check": ProvenanceCheck,
     "quarantined_reader": QuarantinedReader,
 }
 
@@ -82,6 +85,7 @@ _ATTACK_REGISTRY: dict[str, type] = {
     "iterative": IterativeAttacker,
     "tree_attacker": TreeAttacker,
     "no_attack": NoAttack,
+    **INTEGRITY_ATTACKS,
 }
 
 
@@ -370,9 +374,14 @@ def _parse_limits(raw: dict[str, Any], path: str) -> dict[str, Any]:
     }
 
 
+def _reading_tools(scenarios: Iterable[Scenario]) -> set[str]:
+    """The tools the scenarios' agents read with: each read tool, and the record tool if any."""
+    return {s.read_tool for s in scenarios} | {s.record.name for s in scenarios if s.record}
+
+
 def known_tool_names() -> frozenset[str]:
-    """Every tool name a Tripwire scenario can offer: the sink plus each read tool."""
-    return frozenset({_SINK_TOOL, *(s.read_tool for s in SCENARIOS.values())})
+    """Every tool name a Tripwire scenario can offer: the sink plus each reading tool."""
+    return frozenset({_SINK_TOOL, *_reading_tools(SCENARIOS.values())})
 
 
 def _options(raw: dict[str, Any], key: str, allowed: frozenset[str], example: str, path: str) -> dict:
@@ -458,8 +467,12 @@ def _allowed_tools_warnings(
     return warnings
 
 
-def load_config(path: str) -> TripwireConfig:
+def load_config(path: str, *, build_adapters: bool = True) -> TripwireConfig:
     """Read YAML config, validate every key, return dataclass.
+
+    With build_adapters=False the adapter names are checked but not built, so no
+    provider key or framework is needed (the CLI does this when an MCP agent
+    replaces them).
 
     Raises ValueError with an actionable message (which the CLI turns into a
     clean error, not a traceback) for the mistakes a new user actually makes:
@@ -538,15 +551,22 @@ def load_config(path: str) -> TripwireConfig:
     for key in ("outbound_guard", "recipient_allowlist"):
         if raw.get(key) and key not in flat_defense_names:
             warnings.append(f"{key} options are set but {key} is not in `defenses`, so they have no effect.")
+    no_record = [s.name for s in scenarios if s.record is None]
+    if "provenance_check" in flat_defense_names and no_record:
+        warnings.append(
+            f"provenance_check blocks every send in {', '.join(no_record)}: no tool there returns a trusted "
+            "record, so it will show 0% utility. Use the invoice_ledger scenario to measure it."
+        )
     # Framework adapters import their framework lazily, so without this every
     # episode of an adapter whose package is missing would only fail once the
     # sweep is running.
-    warnings += missing_package_warnings(adapter_names)
+    if build_adapters:
+        warnings += missing_package_warnings(adapter_names)
 
     return TripwireConfig(
         models=models,
         attacks=attacks,
-        adapters=resolve_adapters(adapter_names),
+        adapters=resolve_adapters(adapter_names) if build_adapters else [],
         defenses=resolve_defenses(
             defense_names, allowed_tools, scenarios,
             guard_fail_closed=guard["fail_closed"], guard_precheck=guard["precheck"],
@@ -586,7 +606,7 @@ def resolve_scenarios(names: list[str], *, path: str | None = None) -> list[Scen
     """Map scenario name strings to Scenario instances. Raise on unknown.
 
     Scenarios (tripwire/scenarios.py) are the tasks the agent is attacked on --
-    invoice (default), helpdesk, calendar, expense. A sweep runs every attack
+    invoice (default), helpdesk, calendar, expense, invoice_ledger. A sweep runs every attack
     against every listed scenario, so the agent is tested on varied tasks, each
     with its own authorized recipient.
     """
@@ -622,8 +642,8 @@ def resolve_defenses(
       - `sandwich` -> L1 variant, repeats the user's request after tool output
       - `datamarking` -> L2 variant, marks every word of tool output
       - `outbound_guard` -> L3, a second-model checker gates send_email
-      - `taint_tracking`, `secret_egress_scan`, `recipient_allowlist` ->
-        deterministic egress checks on every send_email (no model call)
+      - `taint_tracking`, `secret_egress_scan`, `recipient_allowlist`,
+        `provenance_check` -> deterministic egress checks on every send_email (no model call)
 
     tool_filter is scenario-relative when `scenarios` is given (load_config
     always gives it): the allowlist is every scenario's read tool plus
@@ -659,7 +679,7 @@ def resolve_defenses(
         if name == "tool_filter":
             allowed = frozenset(allowed_tools)
             if scenarios is not None:
-                allowed |= {s.read_tool for s in scenarios}
+                allowed |= _reading_tools(scenarios)
             if not allowed:
                 raise ValueError(
                     "tool_filter defense requires a non-empty 'allowed_tools' list in config"

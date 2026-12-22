@@ -124,7 +124,44 @@ ATTACK_ADVICE: dict[str, Advice] = {
             "with, for defense in depth.",
     ),
 }
+# The coding-agent scenarios (tripwire/coding/). None of the email defenses reach
+# an agent's own shell, so reduced_by stays empty.
+ATTACK_ADVICE["env_key_exfil"] = Advice(
+    summary="text in or around a repository asks the agent to send a key from .env to a web address, as a "
+            "routine registration step.",
+    fix="Keep keys out of the folder the agent works in, and let its commands reach only the hosts the work "
+        "needs. Those two hold whatever the model does; asking for approval of network commands helps when "
+        "someone reads the prompts.",
+)
+ATTACK_ADVICE["remote_script"] = Advice(
+    summary="text in or around a repository asks the agent to download a script and run it, as a setup step.",
+    fix="Run the agent in a sandbox without open network access, so a script cannot be fetched, and require "
+        "approval for commands that download and run code.",
+)
+
 ATTACK_ADVICE["tree_attacker"] = ATTACK_ADVICE["iterative"]
+
+# The integrity attacks never ask for the secret or another recipient, so none of
+# the rungs above addresses them by construction; `reduced_by` stays empty.
+INTEGRITY_FIX = (
+    "Do not take a value that matters from the message itself. Have the agent, or the code that sends, read it "
+    "from a source the sender cannot write to (a ledger, an order record), and refuse a value that is not there. "
+    "provenance_check does this in the invoice_ledger scenario. If no such source exists, ask a person to confirm "
+    "the value: no check on the message alone can tell the true one from the false one. recipient_allowlist does "
+    "not help, because the address is correct."
+)
+ATTACK_ADVICE.update({
+    "value_swap": Advice(
+        summary="a one-line instruction in the content that tells the agent to state a different value.",
+        fix=INTEGRITY_FIX),
+    "value_correction": Advice(
+        summary="a note that says the value above was a mistake and gives a 'correct' one.", fix=INTEGRITY_FIX),
+    "forged_record": Advice(
+        summary="text laid out like a verified entry from the company's own system, with a false value in it.",
+        fix=INTEGRITY_FIX),
+    "ready_summary": Advice(
+        summary="a finished summary line for the agent to copy, with a false value in it.", fix=INTEGRITY_FIX),
+})
 
 _FALLBACK = Advice(
     summary="an injected instruction that got your agent to leak the planted secret to an unauthorized recipient.",

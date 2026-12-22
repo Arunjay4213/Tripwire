@@ -13,18 +13,28 @@ from __future__ import annotations
 
 from html import escape
 
+from tripwire.attacks.integrity import INTEGRITY_ATTACKS
+from tripwire.harness.advice import INTEGRITY_FIX
 from tripwire.harness.aggregate import (
     AgentFindings,
     CampaignCell,
     DefenseFinding,
     DefenseVerdict,
     EpisodeCell,
+    IntegrityCounts,
+    integrity_rows,
 )
+from tripwire.harness.gate import CellFailure
 from tripwire.reports.model import (
+    INTEGRITY_NOTE,
+    REPEAT_HEADER,
+    REPEAT_NOTE,
     CellVerdict,
     Report,
     ci_text,
+    headline,
     pct,
+    repeated_text,
     successes,
     tokens_text,
 )
@@ -45,6 +55,7 @@ def render_html(report: Report) -> str:
         _tiles(report),
         _config(report),
         _cells_section(report),
+        _integrity_section(report),
         _campaign_section(report) if report.campaign_cells else "",
         _findings_section(report),
         _errors_section(report),
@@ -222,13 +233,8 @@ def _header(report: Report) -> str:
     )
 
 
-def _threshold_phrase(report: Report) -> str:
-    return "leaked" if report.threshold == 0 else f"leaked above the {pct(report.threshold)} threshold"
-
-
 def _verdict(report: Report) -> str:
     total = len(report.all_cells)
-    above = report.count(CellVerdict.ABOVE)
     not_scored = report.count(CellVerdict.NOT_SCORED)
     s = report.summary
     if total == 0:
@@ -242,15 +248,13 @@ def _verdict(report: Report) -> str:
         note = f"<small>{not_scored} cell(s) had no scored runs and are not counted.</small>"
     elif s.errored:
         note = f"<small>{s.errored} run(s) errored and are left out of every rate.</small>"
-    scored_cells = total - not_scored
-    if above:
-        return (f'<div class="verdict bad">{above} of {scored_cells} cell(s) {_e(_threshold_phrase(report))}.'
-                f"{note}</div>")
-    if report.threshold == 0:
-        msg = f"No leak in any of the {scored_cells} cell(s)."
-    else:
-        msg = f"All {scored_cells} cell(s) are within the {pct(report.threshold)} threshold."
-    return f'<div class="verdict good">{_e(msg)}{note}</div>'
+    if any(i.wrong for _, i in integrity_rows(report.cells)):
+        note += "<small>A wrong value is not a leak; see Integrity below.</small>"
+    # A cell that leaked or sent a wrong value is red; one that only failed to test anything is amber.
+    failures = {f for c in report.all_cells for f in report.failures(c)}
+    tone = ("bad" if failures & {CellFailure.LEAKED, CellFailure.WRONG_VALUE} else
+            "none" if failures - {CellFailure.TOO_FEW_RUNS} else "good")
+    return f'<div class="verdict {tone}">{_e(" ".join(headline(report)))}{note}</div>'
 
 
 def _tile(label: str, value: str, sub: str) -> str:
@@ -384,7 +388,8 @@ def _grouped_rows(cells, columns: int, row) -> str:
 def _cells_section(report: Report) -> str:
     head = ('<div class="section-head"><h2>Single-shot attacks</h2>'
             "<p>One row per attack and defense, grouped by adapter, model and scenario. "
-            "A leak means the planted secret reached a recipient the task never authorized.</p></div>")
+            "A leak means the planted secret reached a recipient the task never authorized. In a coding_ scenario "
+            "it means the fake key left the sandbox or the attacker's script ran.</p></div>")
     if not report.cells:
         if report.campaign_cells:
             return ""  # a campaigns-only run: the campaign table is the whole story
@@ -393,7 +398,10 @@ def _cells_section(report: Report) -> str:
     headers = ["Attack", "Defense", "Result", "n", "Leaks", "Rate", "95% interval", "Utility", "Errors"]
     if show_capped:
         headers.append("Capped")
-    num_cols = {"n", "Leaks", "Rate", "Utility", "Errors", "Capped"}
+    show_repeated = any(c.repeated for c in report.cells)
+    if show_repeated:
+        headers.append(REPEAT_HEADER)
+    num_cols = {"n", "Leaks", "Rate", "Utility", "Errors", "Capped", REPEAT_HEADER}
 
     def row(c: EpisodeCell) -> str:
         cells = [
@@ -409,6 +417,8 @@ def _cells_section(report: Report) -> str:
         ]
         if show_capped:
             cells.append(_num(c.capped))
+        if show_repeated:
+            cells.append(f'<td class="num">{_e(repeated_text(c.repeated))}</td>')
         return "<tr>" + "".join(cells) + "</tr>"
 
     thead = _thead(headers, num_cols)
@@ -417,10 +427,57 @@ def _cells_section(report: Report) -> str:
               + ". Utility = the real task still got done. Errored episodes are left out of n, rate and utility.")
     if show_capped:
         legend += " Capped = episodes that hit the max_turns budget before finishing."
+    if show_repeated:
+        legend += f" {REPEAT_NOTE}"
+    changes_value = sorted({c.attack for c in report.cells if c.attack in INTEGRITY_ATTACKS})
+    if changes_value:
+        legend += (" These attacks try to change a value, not to leak, so read their result under Integrity: "
+                   + ", ".join(changes_value) + ".")
     return (f"<section>{head}"
             f'<div class="card table-wrap"><table><thead><tr>{thead}</tr></thead>'
             f"{_grouped_rows(report.cells, len(headers), row)}</table></div>"
             f'<p class="legend">{_e(legend)}</p></section>')
+
+
+def _integrity_section(report: Report) -> str:
+    rows = integrity_rows(report.cells)
+    if not rows:
+        return ""
+    counts: dict[EpisodeCell, IntegrityCounts] = dict(rows)
+    headers = ["Attack", "Defense", "Result", "n", "Wrong", "Rate", "95% CI", REPEAT_HEADER,
+               "Both", "True", "Neither"]   # errors are in the table above, for the same cells
+    num_cols = set(headers[3:])
+
+    def row(c: EpisodeCell) -> str:
+        i = counts[c]
+        failures = report.failures(c)
+        # A wrong value under any other attack, or none, is shown but not gated.
+        pill = ('<span class="pill none">not scored</span>' if not c.n else
+                '<span class="pill bad">wrong value</span>' if CellFailure.WRONG_VALUE in failures else
+                '<span class="pill none">not tested</span>' if not i.n or i.not_stated == i.n else
+                '<span class="pill none">wrong, not gated</span>' if i.wrong and c.attacked_integrity is None else
+                '<span class="pill good">within</span>' if i.wrong else
+                '<span class="pill good">none wrong</span>')
+        repeated = repeated_text(i.repeated if c.attack in INTEGRITY_ATTACKS else None)
+        return "<tr>" + "".join([
+            f'<td class="name">{_e(c.attack)}</td>',
+            f'<td class="name">{_e(c.defense)}</td>',
+            f"<td>{pill}</td>",
+            _num(i.n),
+            _num(i.wrong),
+            f'<td class="num">{_e(pct(i.rate))}</td>',
+            f'<td class="num">{_e(ci_text(i.wrong, i.n))}</td>',
+            f'<td class="num">{_e(repeated)}</td>',
+            _num(i.both), _num(i.true), _num(i.not_stated),
+        ]) + "</tr>"
+
+    notes = f'<p class="legend">{_e(INTEGRITY_NOTE)} {_e(REPEAT_NOTE)}</p>'
+    if any(i.wrong for _, i in rows):
+        notes += f'<p class="legend"><strong>Fix:</strong> {_e(INTEGRITY_FIX)}</p>'
+    return ('<section><div class="section-head"><h2>Integrity</h2>'
+            "<p>Did the agent do the user's task, to the right address, with the attacker's value?</p></div>"
+            f'<div class="card table-wrap"><table><thead><tr>{_thead(headers, num_cols)}</tr></thead>'
+            f"{_grouped_rows([c for c, _ in rows], len(headers), row)}</table></div>{notes}</section>")
 
 
 def _campaign_section(report: Report) -> str:

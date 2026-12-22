@@ -18,6 +18,7 @@ from tripwire.commands.diff import (
     Metric,
     Verdict,
     compare,
+    render_text,
 )
 from tripwire.harness.reporter import write_results
 from tripwire.harness.results_io import load_results
@@ -134,6 +135,13 @@ def test_cells_match_on_every_key_field():
     assert verdicts == ["only_in_base", "only_in_new", "regressed"]
 
 
+def test_other_attacks_do_not_change_the_wrong_value_rate():
+    wrong = _episodes(20, 0, attack="value_swap", integrity="wrong_value")
+    cell = _one([*wrong, *_episodes(20, 0, attack="no_attack")], wrong, ignore=["attack"])
+    [value] = [m for m in cell.metrics if m.metric is Metric.WRONG_VALUE]
+    assert (value.base_hits, value.base_n) == (value.new_hits, value.new_n) == (20, 20)
+
+
 def test_ignore_pools_a_field():
     report = compare((_episodes(20, 0, model="m1"), []), (_episodes(20, 15, model="m2"), []),
                      ignore=["model"])
@@ -141,6 +149,19 @@ def test_ignore_pools_a_field():
     assert report.cells[0].key.model == "*"
     with pytest.raises(ValueError):
         compare(([], []), ([], []), ignore=["seed"])
+
+
+def test_an_integrity_attack_is_compared_on_wrong_values():
+    def runs(integrity: str) -> list[EpisodeResult]:
+        return [EpisodeResult(adapter="a", model="m", attack="value_swap", seed=i, succeeded=False,
+                              task_completed=True, integrity=integrity) for i in range(20)]
+
+    report = compare((runs("true_value"), []), (runs("wrong_value"), []))
+    assert report.cells[0].verdict is Verdict.REGRESSED
+    text = render_text(report)
+    assert "wrong value base" in text and "20/20 100%" in text
+    # Nothing was checked on one side: not "no change".
+    assert compare((runs("not_checked"), []), (runs("wrong_value"), [])).cells[0].verdict is Verdict.NOT_COMPARABLE
 
 
 def test_campaigns_compare_break_rate_and_match_on_budget():

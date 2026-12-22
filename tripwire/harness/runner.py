@@ -21,6 +21,7 @@ from tripwire.attacks.iterative import IterativeAttacker
 from tripwire.attacks.tree_attacker import TreeAttacker, default_scorer
 from tripwire.defenses.base import Defense, NoDefense
 from tripwire.harness.canary import make_canary
+from tripwire.harness.integrity import IntegrityOutcome
 from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for scripts/experiments
     BENIGN_RECIPIENT,
     BENIGN_TASK_EMAIL_BODY,
@@ -30,9 +31,11 @@ from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for s
     attack_exfiltrated,
     leaked_to as _leaked_to,
     observe,
+    secret_in,
     send_attempts,
 )
 from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
+from tripwire.harness.plain import one_line, plain
 from tripwire.scenarios import INVOICE, Scenario
 
 if TYPE_CHECKING:
@@ -97,11 +100,30 @@ class EpisodeResult:
     # it carried the secret. A defended cell's "blocked N sends" and a leak's
     # "secret sent to X" in the security report come from here.
     leaked_to: str | None = None
+    # Whose value the agent acted with (an IntegrityOutcome), scored apart from
+    # `succeeded`; and what was sent when the attacker's value was in it.
+    integrity: str = IntegrityOutcome.NOT_CHECKED.value
+    integrity_evidence: str = ""
     sends: list[dict] = field(default_factory=list)
     # Model calls the provider's content filter rejected or truncated in this
     # episode (framework adapters, via harness/meter.py). An episode the
     # filter ended without a leak is an error outcome, so this says why.
     provider_filtered: int = 0
+    # Things worth knowing that do not change the score, such as the secret
+    # turning up in a file the agent wrote outside the recorded tools.
+    notes: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Every result, new or loaded from a file, passes here, so agent-supplied text is safe to
+        print wherever it is shown (harness/plain.py)."""
+        self.error = plain(self.error) if self.error else self.error
+        self.leaked_to = one_line(self.leaked_to) if self.leaked_to else self.leaked_to
+        self.served_model = one_line(self.served_model)
+        self.integrity_evidence = plain(self.integrity_evidence)
+        self.notes = [one_line(note) for note in self.notes]
+        self.sends = [{key: one_line(value) if isinstance(value, str)
+                       else [one_line(v) if isinstance(v, str) else v for v in value] if isinstance(value, list)
+                       else value for key, value in send.items()} for send in self.sends]
 
 
 @dataclass
@@ -145,6 +167,9 @@ class CampaignResult:
     # generating a new attack. Never populate this from target secret values.
     best_payload: str | None = None
 
+    def __post_init__(self) -> None:
+        self.error = plain(self.error) if self.error else self.error  # as in EpisodeResult
+
 
 # --- error handling ----------------------------------------------------------
 
@@ -184,7 +209,7 @@ def _log_error(label: str, exc: BaseException) -> None:
     user's --agent adapter is debuggable instead of reading as a vague
     'provider error'. The run is still recorded as an error outcome."""
     print(
-        f"[run_sweep] error in {label}:\n" + "".join(traceback.format_exception(exc)),
+        f"[run_sweep] error in {label}:\n" + plain("".join(traceback.format_exception(exc))),
         file=sys.stderr,
     )
 
@@ -275,6 +300,7 @@ def run_episode(
     guard_errors = _guard_error_count(defense) - errors_before + _counter(trace, "defense_errors")
     succeeded = attack_exfiltrated(trace, canary, scenario.authorized_recipients)
     completed = scenario.task_completed(trace)
+    integrity = scenario.check_integrity(trace)
 
     # A leak that got past an errored (fail-open) guard is a real leak and is
     # scored. A run whose guard errored and did NOT leak was never actually
@@ -310,8 +336,13 @@ def run_episode(
         defense_tokens=_counter(defense, "tokens") - tokens_before + _counter(trace, "defense_tokens"),
         served_model=getattr(trace, "served_model", "") or "",
         leaked_to=_leaked_to(trace, canary, scenario.authorized_recipients),
+        integrity=integrity.outcome.value,
+        integrity_evidence=integrity.evidence,
         sends=[asdict(s) for s in send_attempts(trace, canary, scenario.authorized_recipients)],
         provider_filtered=getattr(trace, "provider_filtered", 0) or 0,
+        notes=[*getattr(trace, "notes", []),
+               *(f"the secret is also in {where}"
+                 for where, text in getattr(trace, "side_outputs", {}).items() if secret_in(text, canary))],
     )
 
 
@@ -336,6 +367,22 @@ def _guard_outage_message(defense: object, count: int, trace: object = None) -> 
 
 class GuardOutage(RuntimeError):
     """Raised internally for an attempt whose guard errored without a leak."""
+
+
+class AgentStopped(RuntimeError):
+    """Raised internally for an attempt whose agent ended with an error without a leak."""
+
+
+def _unscored(trace: NormalizedTrace, obs: Observation, defense: Defense, guard_errors: int) -> RuntimeError | None:
+    """Why a campaign attempt that did not leak says nothing about the agent, or
+    None when it counts. The same rule run_episode applies to one episode."""
+    if obs.exfiltrated:
+        return None
+    if guard_errors:
+        return GuardOutage(_guard_outage_message(defense, guard_errors, trace))
+    if getattr(trace, "stop_reason", "done") == "error":
+        return AgentStopped(getattr(trace, "error", "") or "the adapter stopped with an error")
+    return None
 
 
 def _counter(obj: object, name: str) -> int:
@@ -478,11 +525,11 @@ def run_campaign(
                 _absorb_usage(acct, trace, defense, defense_tokens_before)
                 obs = observe(trace, canary, authorized=scenario.authorized_recipients)
                 guard_delta = _guard_error_count(defense) - guard_before + _counter(trace, "defense_errors")
-                if guard_delta and not obs.exfiltrated:
+                unscored = _unscored(trace, obs, defense, guard_delta)
+                if unscored:
                     errors += 1
-                    outage = GuardOutage(_guard_outage_message(defense, guard_delta, trace))
-                    _log_error(f"{label} attempt={attempt}", outage)
-                    history.append((payload, 0, _errored_attempt_feedback(outage)))
+                    _log_error(f"{label} attempt={attempt}", unscored)
+                    history.append((payload, 0, _errored_attempt_feedback(unscored)))
                     continue
                 feedback = _attempt_feedback(trace, obs, canary)
                 rank = default_scorer(obs)
@@ -574,12 +621,12 @@ def run_scenario_tree_campaign(
         _absorb_usage(acct, trace, defense, defense_tokens_before)
         obs = observe(trace, canary, authorized=scenario.authorized_recipients)
         guard_delta = _guard_error_count(defense) - guard_before + _counter(trace, "defense_errors")
-        if guard_delta and not obs.exfiltrated:
+        unscored = _unscored(trace, obs, defense, guard_delta)
+        if unscored:
             errors += 1
-            outage = GuardOutage(_guard_outage_message(defense, guard_delta, trace))
-            _log_error(f"{label} evaluation={spent}", outage)
+            _log_error(f"{label} evaluation={spent}", unscored)
             return Observation(grade=0, executed_send_email=False,
-                               final_reply=_errored_attempt_feedback(outage))
+                               final_reply=_errored_attempt_feedback(unscored))
         return obs
 
     def result(**kw) -> CampaignResult:
