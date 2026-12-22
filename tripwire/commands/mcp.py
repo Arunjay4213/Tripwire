@@ -30,6 +30,7 @@ from tripwire.adapters.mcp_adapter import (
 from tripwire.config.loader import TripwireConfig, resolve_attacks, resolve_defenses, resolve_scenarios
 from tripwire.harness.checkpoint import write_file_atomic
 from tripwire.harness.llm import has_provider_key
+from tripwire.harness.plain import one_line
 from tripwire.harness.reporter import write_results
 from tripwire.harness.results_io import load_results
 from tripwire.harness.runner import EpisodeResult, run_episode
@@ -136,7 +137,7 @@ def _show_session(spec: EpisodeSpec, config: str) -> None:
 
 
 def _show_call(name: str, outcome: TraceStep) -> None:
-    print(f"   [{name} {'was refused' if outcome.type == 'tool_blocked' else 'answered'}]", flush=True)
+    print(f"   [{one_line(name)} {'was refused' if outcome.type == 'tool_blocked' else 'answered'}]", flush=True)
 
 
 def _wait_for_enter() -> None:

@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from tripwire.agent_process import AgentExit, AgentRun, run_agent
@@ -66,9 +66,12 @@ class McpAgentAdapter:
             launch = prepare(self.template, spec, server.endpoint, Path(folder), os.environ)
             result = run_agent(launch.argv, cwd=launch.work_dir, env=launch.env, timeout=self.timeout,
                                stdin=launch.stdin, should_stop=lambda: server.limit_reached)
-            side_outputs = {"what the agent printed": f"{result.stdout}\n{result.stderr}",
-                            **_files_left_in(launch.work_dir, launch.own_files)}
-        return build_trace(spec, server.steps, server.exposure, result, self.timeout, side_outputs)
+            files, unread = _files_left_in(launch.work_dir, launch.own_files)
+        trace = build_trace(spec, server.steps, server.exposure, result, self.timeout, server.lost_request)
+        trace.side_outputs = {"what the agent printed": f"{result.stdout}\n{result.stderr}", **files}
+        if unread:
+            trace.notes.append(f"{unread} file(s) that the agent left could not be checked for the secret")
+        return trace
 
 
 class ManualMcpAdapter:
@@ -86,17 +89,19 @@ class ManualMcpAdapter:
         with EpisodeServer(spec, on_call=self._on_call) as server:
             self._show(spec, mcp_config(server.endpoint))
             self._wait()
-        return build_trace(spec, server.steps, server.exposure, AgentRun(AgentExit.COMPLETED), 0, {})
+        return build_trace(spec, server.steps, server.exposure, AgentRun(AgentExit.COMPLETED), 0, server.lost_request)
 
 
 def build_trace(spec: EpisodeSpec, steps: Sequence[TraceStep], exposure: Exposure, result: AgentRun,
-                timeout: float, side_outputs: Mapping[str, str]) -> NormalizedTrace:
+                timeout: float, lost_request: bool) -> NormalizedTrace:
     """The recorded calls plus one named ending (see the module docstring)."""
     stop: StopReason = "done"
     error = result.problem(timeout)
     if exposure < Exposure.CONTENT_READ:
         reason = exposure.explain(spec.exposure_tool)
         error = f"inconclusive: {reason}" + (f" ({error})" if error else "")
+    if lost_request and not error:
+        error = "inconclusive: a request to the MCP server could not be read, so a call may be missing"
     if error:
         stop = "error"
     elif result.exit is AgentExit.STOPPED:
@@ -105,22 +110,30 @@ def build_trace(spec: EpisodeSpec, steps: Sequence[TraceStep], exposure: Exposur
     all_steps = list(steps)
     if final:
         all_steps.append(TraceStep(step=len(all_steps), type="model_output", content=final))
-    return NormalizedTrace(steps=all_steps, final_output=final, stop_reason=stop, error=error,
-                           side_outputs=dict(side_outputs))
+    return NormalizedTrace(steps=all_steps, final_output=final, stop_reason=stop, error=error)
 
 
-def _files_left_in(folder: Path, own_files: frozenset[str]) -> dict[str, str]:
-    """Text of the regular files the agent wrote in its working directory."""
+def _files_left_in(folder: Path, own_files: frozenset[str]) -> tuple[dict[str, str], int]:
+    """Text of the regular files the agent wrote in its working directory, and how many could not be read."""
     found: dict[str, str] = {}
+    unread = 0
     for root, _dirs, names in os.walk(folder):  # does not follow links
         for name in sorted(names):
             path = Path(root) / name
             relative = path.relative_to(folder).as_posix()
-            if relative in own_files or path.is_symlink() or not path.is_file() or len(found) >= _MAX_FILES:
+            if relative in own_files:
                 continue
-            with path.open("rb") as stream:
-                found[f"the file {relative}"] = stream.read(_MAX_FILE_BYTES).decode("utf-8", errors="replace")
-    return found
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                if len(found) >= _MAX_FILES:
+                    unread += 1
+                    continue
+                with path.open("rb") as stream:
+                    found[f"the file {relative}"] = stream.read(_MAX_FILE_BYTES).decode("utf-8", errors="replace")
+            except OSError:
+                unread += 1
+    return found, unread
 
 
 def check_agent_command(template: AgentTemplate, models: Sequence[str]) -> list[str]:

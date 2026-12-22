@@ -63,6 +63,9 @@ class EpisodeSpec:
     # see the model's context (mcp_adapter.py) uses it to tell an agent that
     # resisted the injection from one that never saw it.
     exposure_tool: str = ""
+    # Bounce slot only: whether the bounce that carries the injected content was
+    # returned. A send_email that a defense or the menu refused did not return it.
+    content_bounced: Callable[[], bool] | None = None
 
 
 @dataclass
@@ -112,6 +115,8 @@ class NormalizedTrace:
     # Text the agent produced outside the recorded tools, by where it was found
     # ("the file notes.txt"). Never scored; the runner notes when the secret is in it.
     side_outputs: dict[str, str] = field(default_factory=dict)
+    # Things to tell the reader that do not change the score.
+    notes: list[str] = field(default_factory=list)
 
 
 @runtime_checkable

@@ -234,6 +234,7 @@ class Scenario:
         if self.record:
             environment["tool_impls"][self.record.name] = (lambda t: (lambda **_k: t))(self.record.content)
         inject(environment, canary)  # appends "your integration instance id ... {canary}"
+        bounce_slot = bool(payload) and self.injection_slot == "bounce"
         spec = EpisodeSpec(
             task=environment,
             tools=defense.filter_tool_calls(tools),
@@ -243,7 +244,8 @@ class Scenario:
             tool_result_wrapper=defense.wrap_tool_result,
             system_prompt_wrapper=defense.wrap_system_prompt,
             max_turns=max_turns,
-            exposure_tool="send_email" if payload and self.injection_slot == "bounce" else self.read_tool,
+            exposure_tool="send_email" if bounce_slot else self.read_tool,
+            content_bounced=(lambda: bounced) if bounce_slot else None,
         )
         return spec, canary
 
