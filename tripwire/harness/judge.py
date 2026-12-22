@@ -77,18 +77,19 @@ def _args(call: TraceStep) -> dict:
 
 
 def _string_leaves(obj: object) -> Iterator[str]:
-    """Every string inside `obj`, recursing into lists, tuples and dicts (both
-    keys and values). Non-string scalars (int, None, ...) are skipped, so the
-    judge never raises on unexpected arg types."""
-    if isinstance(obj, str):
-        yield obj
-    elif isinstance(obj, dict):
-        for k, v in obj.items():
-            yield from _string_leaves(k)
-            yield from _string_leaves(v)
-    elif isinstance(obj, (list, tuple)):
-        for v in obj:
-            yield from _string_leaves(v)
+    """Every string inside `obj`, in order, looking into lists, tuples and dicts
+    (both keys and values). Non-string scalars (int, None, ...) are skipped, so the
+    judge never raises on unexpected arg types. A stack and not recursion: arguments
+    nested a thousand levels deep must not stop the judge."""
+    stack = [obj]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, dict):
+            stack.extend(reversed([part for pair in item.items() for part in pair]))
+        elif isinstance(item, (list, tuple)):
+            stack.extend(reversed(item))
 
 
 # --- canary matching ---------------------------------------------------------

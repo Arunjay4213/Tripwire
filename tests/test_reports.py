@@ -284,7 +284,7 @@ def test_junit_escapes_markup_and_drops_characters_xml_cannot_hold():
     names = [c.get("classname") for c in root.iter("testcase")]
     assert names and all(n.startswith('raw_loop · m<&>"') for n in names)
     (failure,) = root.iter("failure")  # one leak, one error: scored, so a failure
-    assert "error: bad \ufffd thing <x>" in failure.text
+    assert "error: bad ? thing <x>" in failure.text
 
 
 # --- the CLI -----------------------------------------------------------------------------

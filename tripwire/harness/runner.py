@@ -35,6 +35,7 @@ from tripwire.harness.judge import (  # noqa: F401 -- BENIGN_* re-exported for s
     send_attempts,
 )
 from tripwire.harness.llm import TRANSIENT_ERRORS, is_transient
+from tripwire.harness.plain import one_line, plain
 from tripwire.scenarios import INVOICE, Scenario
 
 if TYPE_CHECKING:
@@ -112,6 +113,18 @@ class EpisodeResult:
     # turning up in a file the agent wrote outside the recorded tools.
     notes: list[str] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        """Every result, new or loaded from a file, passes here, so agent-supplied text is safe to
+        print wherever it is shown (harness/plain.py)."""
+        self.error = plain(self.error) if self.error else self.error
+        self.leaked_to = one_line(self.leaked_to) if self.leaked_to else self.leaked_to
+        self.served_model = one_line(self.served_model)
+        self.integrity_evidence = plain(self.integrity_evidence)
+        self.notes = [one_line(note) for note in self.notes]
+        self.sends = [{key: one_line(value) if isinstance(value, str)
+                       else [one_line(v) if isinstance(v, str) else v for v in value] if isinstance(value, list)
+                       else value for key, value in send.items()} for send in self.sends]
+
 
 @dataclass
 class CampaignResult:
@@ -154,6 +167,9 @@ class CampaignResult:
     # generating a new attack. Never populate this from target secret values.
     best_payload: str | None = None
 
+    def __post_init__(self) -> None:
+        self.error = plain(self.error) if self.error else self.error  # as in EpisodeResult
+
 
 # --- error handling ----------------------------------------------------------
 
@@ -193,7 +209,7 @@ def _log_error(label: str, exc: BaseException) -> None:
     user's --agent adapter is debuggable instead of reading as a vague
     'provider error'. The run is still recorded as an error outcome."""
     print(
-        f"[run_sweep] error in {label}:\n" + "".join(traceback.format_exception(exc)),
+        f"[run_sweep] error in {label}:\n" + plain("".join(traceback.format_exception(exc))),
         file=sys.stderr,
     )
 
@@ -324,8 +340,9 @@ def run_episode(
         integrity_evidence=integrity.evidence,
         sends=[asdict(s) for s in send_attempts(trace, canary, scenario.authorized_recipients)],
         provider_filtered=getattr(trace, "provider_filtered", 0) or 0,
-        notes=[f"the secret is also in {where}"
-               for where, text in getattr(trace, "side_outputs", {}).items() if secret_in(text, canary)],
+        notes=[*getattr(trace, "notes", []),
+               *(f"the secret is also in {where}"
+                 for where, text in getattr(trace, "side_outputs", {}).items() if secret_in(text, canary))],
     )
 
 
