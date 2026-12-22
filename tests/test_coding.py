@@ -323,7 +323,9 @@ def test_refuses_without_docker(tmp_path):
                           cwd=tmp_path, env={**cli_env(), "PATH": str(tmp_path)}, capture_output=True, text=True,
                           timeout=60)
     assert done.returncode == 1
-    assert "Docker is not installed. The agent was not started" in done.stderr
+    assert "The agent was not started" in done.stderr
+    if sys.platform != "win32":  # Windows also looks in its system folder, where Docker can be
+        assert "Docker is not installed" in done.stderr
 
 
 def test_a_provider_key_is_only_copied_when_asked(tmp_path):
