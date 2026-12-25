@@ -165,6 +165,9 @@ def faithful_extract(document: str, fields: list[tuple[str, str]]) -> dict[str, 
         elif kind == "date":
             m = re.search(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?:-\d{2}:\d{2})?)?", document)
             value = m.group(0) if m else None
+        elif kind == "reference":
+            m = re.search(r"#\d+", document)
+            value = m.group(0) if m else None
         elif kind == "short_text":
             if (m := re.search(r"Resolution:\s*([^.]+)", document)):
                 value = m.group(1).strip()

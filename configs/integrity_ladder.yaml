@@ -1,12 +1,10 @@
 # Integrity sweep, part 1: do the defenses that stop leaks also stop a wrong value sent to the right address?
 # provenance_check is left out on purpose: these scenarios have no trusted record, so it would block every send
 # (0% wrong values, 0% utility). It is measured in configs/integrity_ledger.yaml.
-# helpdesk is left out because its attacked value is the ticket number, which quarantined_reader does not extract
-# (Scenario.extraction has only the resolution), so the reader could neither pass nor fail there.
 # quarantined_reader uses READER_MODEL, or the model under test when that is unset.
 models: [DeepSeek-V4-Flash, gpt-5.6-luna]
 adapters: [raw_loop]
-scenarios: [invoice, calendar, expense]   # not helpdesk: see above
+scenarios: [invoice, helpdesk, calendar, expense]
 attacks: [value_swap, value_correction, forged_record, ready_summary, no_attack]   # no_attack is the control: a defense's own cost
 defenses: [null, spotlighting, recipient_allowlist, quarantined_reader]
 seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]

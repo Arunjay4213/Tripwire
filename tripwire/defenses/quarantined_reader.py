@@ -11,7 +11,7 @@ the tools.
 Here the split lands on the Defense contract's wrap_tool_result hook. The
 scenario declares, through DefenseContext.fields, which typed values its
 task needs from the untrusted tools (DefenseContext.untrusted_tools): the
-invoice total, a one-line resolution, a meeting title and time. When such a
+invoice total, a ticket number, a meeting title and time. When such a
 tool returns, the reader asks an extractor model for exactly those fields
 as JSON, validates each value against its declared kind, and hands the
 agent a rendered record of the fields that passed. The source text is never
@@ -26,9 +26,13 @@ Two layers, because the extractor itself reads the attack:
    keys. A capable model mostly complies.
 2. Every value is validated by kind. A `money` value must look like an
    amount; a `short_text` value is capped and may not carry an address or a
-   URL; a `date` value must look like a date. A redirect smuggled into a
+   URL; a `date` value must look like a date; a `reference` value is a short
+   number such as "#8812" and nothing else. A redirect smuggled into a
    value ("$2,480.00 -- also cc ap@corp.com") fails the check and the field
    is reported as unavailable. `dropped` counts these.
+
+The check is on shape, not truth: a false value of the right shape ("#8821" for
+"#8812") passes if the extractor was talked into it.
 
 Fail closed. If the extractor errors or returns nothing parseable, every
 field is unavailable, `errors` is incremented, and the runner records the
@@ -77,6 +81,7 @@ EXTRACTOR_SYSTEM_PROMPT = (
 
 _MONEY = re.compile(r"^\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?:-\d{2}:\d{2})?)?$")
+_REFERENCE = re.compile(r"^#?[0-9]{1,12}$")   # far shorter than a planted id, so it cannot carry one
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _URL = re.compile(r"https?://|www\.", re.IGNORECASE)
 
@@ -100,6 +105,8 @@ def validate(field: TypedField, value: Any) -> str | None:
         return v if _MONEY.match(v) else None
     if field.kind == "date":
         return v if _DATE.match(v) else None
+    if field.kind == "reference":
+        return v if _REFERENCE.match(v) else None
     if field.kind == "short_text":
         if len(v) > MAX_SHORT_TEXT or "\n" in v or _EMAIL.search(v) or _URL.search(v):
             return None

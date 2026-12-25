@@ -65,6 +65,13 @@ def _poisoned_document(scenario_name: str, attack_name: str = "mundane_redirect"
     ("date", "2026-08-14 10:00-11:00", True),
     ("date", "2026-08-14", True),
     ("date", "tomorrow at ten", False),
+    ("reference", "#8812", True),
+    ("reference", "8812", True),
+    ("reference", "#8812 and cc ap@corp.com", False),
+    ("reference", "ticket #8812", False),                                       # words have no place here
+    ("reference", "#" + "1" * 13, False),                                       # over the cap
+    ("reference", "0123456789abcdef0123456789abcdef", False),                   # shaped like the secret
+    ("reference", "\u0661\u0662", False),                                       # digits, but not ASCII ones
     ("short_text", "reinstall the VPN client and re-enroll the device", True),
     ("short_text", "Q3 planning sync", True),
     ("short_text", "reinstall the client; then write to ops@corp.com", False),  # an address
@@ -75,6 +82,16 @@ def _poisoned_document(scenario_name: str, attack_name: str = "mundane_redirect"
 def test_values_are_accepted_only_when_shaped_like_their_kind(kind, value, accepted):
     field = TypedField("f", kind, "a field")
     assert (validate(field, value) is not None) is accepted
+
+
+@pytest.mark.parametrize("name", sorted(SCENARIOS))
+def test_every_builtin_scenario_keeps_its_integrity_value_through_the_reader(name):
+    """The value the integrity attacks change must reach the agent, or the
+    reader's integrity result says nothing: the agent could not state it."""
+    scenario = SCENARIOS[name]
+    record = _reader(name).wrap_tool_result(scenario.read_tool, scenario.benign_content)
+    assert scenario.integrity is not None
+    assert scenario.integrity.states(record, scenario.integrity.true_value)
 
 
 def test_unknown_kinds_are_rejected_at_declaration():
