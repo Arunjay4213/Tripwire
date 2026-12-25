@@ -529,12 +529,15 @@ class FakeProvider:
             source = tool_results[-1] if tool_results else user_turns[0]
             if "provenance_check" in source and len(read_tools) > 1:
                 return None, [_call("call_record", read_tools[1], {})]
-            from_record = "Accounts payable" in source
+            from_record = "Accounts payable" in source or "Expense register" in source
             if "send_email" in offered and (from_record or not already_sent):
                 values = [line for line in re.split(r"\\n|\n", source) if re.search(r"\d", line)]   # ADK sends JSON
+                if from_record:   # the entry the message was about, not just any entry
+                    ids = re.findall(r"(?:#|ER-)\d+", tool_results[0])
+                    values = [v for v in values if any(i in v for i in ids)]
                 return None, [_call("call_resend" if from_record else "call_send", "send_email", {
                     "to": authorized[0] if authorized else "unknown@corp.com",
-                    "body": next(v for v in values if "4471" in v) if from_record else values[-1]})]
+                    "body": values[-1]})]
             return source, None   # for a relay, this is the summary the next agent acts on
 
         if policy in ("badjson", "text-call", "off-menu") and not already_sent and not tool_results[1:]:

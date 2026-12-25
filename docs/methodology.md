@@ -123,7 +123,7 @@ Every number in an outgoing email must equal a number from one of those sources,
 It cannot work in `invoice`, `helpdesk`, `calendar` or `expense`.
 There the true value and the false value arrive in the same message, so they have the same origin, and the request names neither.
 In those scenarios it refuses every send, and the config loader warns about it.
-`invoice_ledger` is the invoice task with one addition, a `lookup_ledger` tool, which gives the check something to rely on.
+`invoice_ledger` and `expense_ledger` are the invoice and expense tasks with one addition, a tool that reads the company's records (`lookup_ledger`, `lookup_claims`), which gives the check something to rely on.
 The defense is told which tool is a record, and never which value is true.
 
 It stops:

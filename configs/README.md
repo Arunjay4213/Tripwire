@@ -40,7 +40,7 @@ Record the deployment versions with the results: DeepSeek-V4-Pro 2026-04-23, gpt
 ## 4. Integrity sweep (not run yet)
 
 Do the defenses that stop leaks also stop a wrong value sent to the right address?
-Two files, because `provenance_check` needs a trusted record and only `invoice_ledger` has one.
+Two files, because `provenance_check` needs a trusted record, and only `invoice_ledger` and `expense_ledger` have one.
 Unlike the sweeps above, both files list two models and use DeepSeek-V4-Flash, not DeepSeek-V4-Pro.
 Preview with `--dry-run`, which calls no model:
 

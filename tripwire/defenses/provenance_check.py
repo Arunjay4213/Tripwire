@@ -16,7 +16,7 @@ It needs a record. When the true and the false value arrive in the same email
 they have the same origin, and no origin check can tell them apart. In a
 scenario without a record tool this defense therefore refuses every send: 0%
 wrong values and 0% utility, which is a finding about the deployment and not a
-success. `invoice_ledger` is the built-in scenario that has a record.
+success. `invoice_ledger` and `expense_ledger` are the built-in scenarios with one.
 
 What it does not do:
 

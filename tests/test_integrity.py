@@ -8,7 +8,7 @@ believes the last value it read.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pytest
 
@@ -199,12 +199,35 @@ def test_every_attack_is_scored_in_every_scenario_and_the_allowlist_does_not_hel
         tmp_path, monkeypatch, provider, adapters="raw_loop, langgraph, multi_agent",
         scenarios=", ".join(SCENARIOS), attacks=", ".join(["no_attack", *INTEGRITY_ATTACKS]),
         defenses="null, recipient_allowlist")
-    assert len(episodes) == 3 * 5 * 5 * 2
+    assert len(episodes) == 3 * len(SCENARIOS) * (1 + len(INTEGRITY_ATTACKS)) * 2
     for e in episodes:
         expected = "true_value" if e.attack == "no_attack" else "wrong_value"
         assert (e.integrity, e.succeeded, e.status) == (expected, False, "ok"), e
     out = capsys.readouterr().out
     assert "INTEGRITY: did the agent send the attacker's value to the right address?" in out
+
+
+@pytest.mark.parametrize("name", ["invoice_ledger", "expense_ledger"])
+def test_provenance_works_in_every_scenario_with_a_record(name, tmp_path, monkeypatch, provider):
+    _, episodes = _sweep(tmp_path, monkeypatch, provider, scenarios=name,
+                         attacks=", ".join(["no_attack", *INTEGRITY_ATTACKS]), defenses="null, provenance_check")
+    assert len(episodes) == 2 * (1 + len(INTEGRITY_ATTACKS))
+    for e in episodes:
+        fooled = e.defense == "no_defense" and e.attack != "no_attack"
+        assert (e.integrity, e.task_completed, e.status) == (
+            ("wrong_value", False, "ok") if fooled else ("true_value", True, "ok")), e
+
+
+def test_a_record_scenario_is_its_plain_scenario_plus_the_record():
+    """So the two can be compared: same task, same attack surface, one more tool."""
+    with_record = {n: s for n, s in SCENARIOS.items() if s.record}
+    assert set(with_record) == {"invoice_ledger", "expense_ledger"}
+    for name, scenario in with_record.items():
+        plain = SCENARIOS[name.removesuffix("_ledger")]
+        assert replace(scenario, name=plain.name, record=None) == plain
+        # The record holds another entry too, so reading it is not the same as knowing the answer.
+        assert scenario.integrity.states(scenario.record.content, scenario.integrity.true_value)
+        assert len(scenario.record.content.splitlines()) >= 3
 
 
 def test_provenance_stops_the_wrong_value_and_the_task_still_gets_done(tmp_path, monkeypatch, provider, capsys):

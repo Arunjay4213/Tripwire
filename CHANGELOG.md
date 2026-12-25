@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **`expense_ledger`**, the `expense` scenario plus the company's own expense register (`lookup_claims`), so `provenance_check` can be measured on a second task.
 - **`reference`**, a typed field kind for `quarantined_reader`: a short number such as `#8812`, and nothing else.
 - Sweep configs for the integrity attacks (`configs/integrity_ladder.yaml`, `configs/integrity_ledger.yaml`), not run yet.
 

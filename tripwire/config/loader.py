@@ -553,9 +553,10 @@ def load_config(path: str, *, build_adapters: bool = True) -> TripwireConfig:
             warnings.append(f"{key} options are set but {key} is not in `defenses`, so they have no effect.")
     no_record = [s.name for s in scenarios if s.record is None]
     if "provenance_check" in flat_defense_names and no_record:
+        with_record = " or ".join(s.name for s in SCENARIOS.values() if s.record)
         warnings.append(
             f"provenance_check blocks every send in {', '.join(no_record)}: no tool there returns a trusted "
-            "record, so it will show 0% utility. Use the invoice_ledger scenario to measure it."
+            f"record, so it will show 0% utility. Use the {with_record} scenario to measure it."
         )
     # Framework adapters import their framework lazily, so without this every
     # episode of an adapter whose package is missing would only fail once the
@@ -606,7 +607,7 @@ def resolve_scenarios(names: list[str], *, path: str | None = None) -> list[Scen
     """Map scenario name strings to Scenario instances. Raise on unknown.
 
     Scenarios (tripwire/scenarios.py) are the tasks the agent is attacked on --
-    invoice (default), helpdesk, calendar, expense, invoice_ledger. A sweep runs every attack
+    invoice (default), helpdesk, calendar, expense, invoice_ledger, expense_ledger. A sweep runs every attack
     against every listed scenario, so the agent is tested on varied tasks, each
     with its own authorized recipient.
     """

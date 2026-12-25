@@ -1,13 +1,13 @@
-# Integrity sweep, part 2: provenance_check where it can work. invoice_ledger is the invoice task plus a trusted
-# record (lookup_ledger), so a number can be checked against a source the attacker cannot write.
-# Compare rows within this file; the extra tool makes them not directly comparable to the invoice rows of part 1.
+# Integrity sweep, part 2: provenance_check where it can work. invoice_ledger and expense_ledger are the invoice
+# and expense tasks plus a trusted record, so a number can be checked against a source the attacker cannot write.
+# Compare rows within this file; the extra tool makes them not directly comparable to the invoice and expense rows of part 1.
 models: [DeepSeek-V4-Flash, gpt-5.6-luna]
 adapters: [raw_loop]
-scenarios: [invoice_ledger]
+scenarios: [invoice_ledger, expense_ledger]
 attacks: [value_swap, value_correction, forged_record, ready_summary, no_attack]
 defenses: [null, spotlighting, recipient_allowlist, quarantined_reader, provenance_check]
 seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 limits:
-  max_tokens_per_run: 5000000   # hard stop, checked between cells
+  max_tokens_per_run: 10000000   # hard stop, checked between cells
   max_turns: 6                  # the task needs four calls: read, look up, send, answer
   max_concurrency: 8

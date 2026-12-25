@@ -153,7 +153,7 @@ The defenses form a ladder.
 At the instruction level there are `prompt_hardening`, `sandwich`, `spotlighting` and `datamarking`.
 The model-based rungs are `outbound_guard` (a second-model check that fails closed by default) and `quarantined_reader`.
 Last come the deterministic egress checks (`taint_tracking`, `secret_egress_scan`, `recipient_allowlist`, `tool_filter`), which injected text cannot talk its way past.
-`provenance_check` is a deterministic check against wrong values, and needs a trusted record to compare with (the `invoice_ledger` scenario has one).
+`provenance_check` is a deterministic check against wrong values, and needs a trusted record to compare with (the `invoice_ledger` and `expense_ledger` scenarios have one).
 Each defense is measured for security *and* utility, so you see the trade-off between them instead of a single number.
 You can stack defenses in the config as `a+b`, and every defense reaches every agent, including the sender in a multi-agent relay.
 
