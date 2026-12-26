@@ -52,7 +52,8 @@ attacks:
 # address the user never named does not run. Also available: sandwich,
 # datamarking, outbound_guard (a second model), secret_egress_scan,
 # taint_tracking, tool_filter (see docs/methodology.md). None of these four stops
-# a wrong amount: for that see provenance_check and the invoice_ledger scenario.
+# a wrong amount: for that see provenance_check and the invoice_ledger and
+# expense_ledger scenarios.
 defenses:
   - null
   - prompt_hardening

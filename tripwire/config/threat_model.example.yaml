@@ -133,7 +133,8 @@ attacks:
 #
 #   provenance_check    blocks a send that states a number neither the user's
 #                       request nor a trusted record stated. Needs the
-#                       invoice_ledger scenario; blocks every send elsewhere.
+#                       invoice_ledger or expense_ledger scenario; blocks every
+#                       send elsewhere.
 #
 # Content isolation -- the agent never sees the untrusted text at all:
 #   quarantined_reader  a quarantined extractor model returns only the typed

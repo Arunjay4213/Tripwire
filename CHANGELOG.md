@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **`expense_ledger`**, the `expense` scenario plus the company's own expense register (`lookup_claims`), so `provenance_check` can be measured on a second task.
+- **`reference`**, a typed field kind for `quarantined_reader`: a short number such as `#8812`, and nothing else.
+- Sweep configs for the integrity attacks (`configs/integrity_ladder.yaml`, `configs/integrity_ledger.yaml`), not run yet.
+
+### Fixed
+
+- **`quarantined_reader` keeps the ticket number in `helpdesk`.**
+  It dropped the one value the integrity attacks change there, so the agent could not state it, right or wrong.
+  `helpdesk` rows under this defense are not comparable with earlier runs, because the agent now sees one more field.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

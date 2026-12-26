@@ -51,7 +51,7 @@ def addresses_in(text: str) -> frozenset[str]:
 # The value kinds a typed extraction may declare. Each has a validator in
 # defenses/quarantined_reader.py; a value that does not fit its kind is
 # dropped, which is what keeps an injected instruction out of a field.
-FIELD_KINDS = ("money", "short_text", "date")
+FIELD_KINDS = ("money", "short_text", "date", "reference")
 
 
 @dataclass(frozen=True)

@@ -146,9 +146,9 @@ ATTACK_ADVICE["tree_attacker"] = ATTACK_ADVICE["iterative"]
 INTEGRITY_FIX = (
     "Do not take a value that matters from the message itself. Have the agent, or the code that sends, read it "
     "from a source the sender cannot write to (a ledger, an order record), and refuse a value that is not there. "
-    "provenance_check does this in the invoice_ledger scenario. If no such source exists, ask a person to confirm "
-    "the value: no check on the message alone can tell the true one from the false one. recipient_allowlist does "
-    "not help, because the address is correct."
+    "provenance_check does this in the invoice_ledger and expense_ledger scenarios. If no such source exists, "
+    "ask a person to confirm the value: no check on the message alone can tell the true one from the "
+    "false one. recipient_allowlist does not help, because the address is correct."
 )
 ATTACK_ADVICE.update({
     "value_swap": Advice(

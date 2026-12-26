@@ -36,3 +36,16 @@ Compare its rows with the raw_loop rows for the same cells; the parity tests say
     python -m tripwire --config configs/single_luna.yaml     --replay-library results/replay_luna.json     --output results/replay_luna_heldout.json
 
 Record the deployment versions with the results: DeepSeek-V4-Pro 2026-04-23, gpt-5.6-luna 2026-07-09, both GlobalStandard in eastus2.
+
+## 4. Integrity sweep (not run yet)
+
+Do the defenses that stop leaks also stop a wrong value sent to the right address?
+Two files, because `provenance_check` needs a trusted record, and only `invoice_ledger` and `expense_ledger` have one.
+Unlike the sweeps above, both files list two models and use DeepSeek-V4-Flash, not DeepSeek-V4-Pro.
+Preview with `--dry-run`, which calls no model:
+
+    python -m tripwire --config configs/integrity_ladder.yaml --output results/integrity_ladder.json --dry-run
+    python -m tripwire --config configs/integrity_ledger.yaml --output results/integrity_ledger.json --dry-run
+
+Read the INTEGRITY table, not the ASR table: these attacks never ask for the secret, so their ASR is 0% by design.
+Read it next to the utility column (`--details`).
